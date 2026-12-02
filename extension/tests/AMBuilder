@@ -1,0 +1,16 @@
+# vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
+# Copyright 2026 ETF2L Contributors, Dave
+#
+# The unit tests of core/ (the recording model and the rewriter of stopped
+# demos), one program per architecture, without SourceMod or the engine.
+import os
+
+project = builder.ProgramProject('demoadddata-tests')
+project.sources += Extension.core_sources()
+project.sources += [os.path.join(builder.sourcePath, 'tests', 'tests.cpp')]
+
+for cxx in builder.targets:
+  binary = project.Configure(cxx, 'demoadddata-tests-' + cxx.target.arch, 'Tests - {}'.format(cxx.target.arch))
+  Extension.link_tfdemo(binary)
+
+builder.Add(project)

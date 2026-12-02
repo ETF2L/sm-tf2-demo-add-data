@@ -1,0 +1,11 @@
+dist/
+target/
+__pycache__/
+/build.sh
+/depl.pl
+/vendor/
+/server/
+/tools/
+.spcomp-lsp.json
+# Never tracked: Claude's working files, plans and reports
+.claude/

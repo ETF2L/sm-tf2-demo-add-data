@@ -1,0 +1,58 @@
+TF2-DEMO-ADD-DATA LICENSE INFORMATION
+-------------------------------------
+
+tf2-demo-add-data is Copyright (C) 2026 ETF2L Contributors, Dave.
+
+tf2-demo-add-data is licensed under the same terms as SourceMod: the GNU General Public
+License, version 3, with the special exceptions below. The exceptions are worded
+as AlliedModders LLC grants them for SourceMod (SourceMod's LICENSE.txt, version
+2019-9-30); for the code of tf2-demo-add-data, the tf2-demo-add-data authors grant them.
+
+As a special exception, the tf2-demo-add-data authors give you permission to link the
+code of this program (as well as its derivative works) to "Half-Life 2," the
+"Source Engine" and any Game MODs that run on software by the Valve Corporation.
+You must obey the GNU General Public License in all respects for all other code
+used. Additionally, the tf2-demo-add-data authors grant this exception to all derivative
+works.
+
+As an additional special exception to the GNU General Public License 3.0, the
+tf2-demo-add-data authors permit dual-licensing of DERIVATIVE WORKS ONLY (that is,
+SourcePawn/SourceMod Plugins and SourceMod Extensions, or any software built
+from the tf2-demo-add-data include files) under the GNU General Public License version 2
+"or any higher version." As such, you may choose for your derivative work(s) to
+be compatible with the GNU General Public License version 2 as long as it is
+also compatible with the GNU General Public License version 3, via the "or any
+higher version" clause. This is intended for compatibility with other software.
+
+A copy of the GNU General Public License 2.0 is available in licenses/GPLv2.txt.
+A copy of the GNU General Public License 3.0 is available in licenses/GPLv3.txt.
+
+THIRD-PARTY CODE
+----------------
+
+The extension is linked with SourceMod's public/smsdk_ext.cpp and
+public/CDetour/detours.cpp, which are Copyright (C) 2004-2008 AlliedModders LLC
+and are licensed under SourceMod's license, as stated in their file headers.
+See https://www.sourcemod.net/license.php.
+
+It is linked with SafetyHook (SourceMod's public/safetyhook), Copyright (C)
+cursey and the SafetyHook contributors, licensed under the Boost Software
+License 1.0, and with the Zyan Disassembler Library (Zydis) it contains,
+Copyright (C) Florian Bernd, Joel Höner and the Zydis contributors, licensed
+under the MIT license.
+
+It is linked with libtfdemo of tf-demo-parser-cpp
+(https://github.com/davenonymous/tf-demo-parser-cpp), Copyright (C) 2026
+davenonymous, licensed under the MIT license; libtfdemo is a port of
+tf-demo-parser, which is licensed under the MIT license. The release archive
+holds the license texts of SafetyHook, Zydis, libtfdemo and tf-demo-parser next
+to this file.
+
+It is also linked with the tier1 and mathlib libraries of the Team Fortress 2
+SDK (hl2sdk), which are Copyright (C) Valve Corporation and licensed under the
+Source SDK license, and is built against the headers of Metamod:Source.
+
+SourceMod is Copyright (C) 2006-2008 AlliedModders LLC. All rights reserved.
+Source is Copyright (C) Valve Corporation.
+All trademarks are property of their respective owners in the US and other
+countries.

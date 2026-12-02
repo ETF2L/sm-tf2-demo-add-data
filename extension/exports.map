@@ -1,0 +1,12 @@
+/* Copyright 2026 ETF2L Contributors, Dave
+ *
+ * The symbols demoadddata.ext.so exports: SourceMod's and Metamod's entry
+ * points. Everything else, including the statically linked libstdc++, stays
+ * local to the extension. */
+{
+	global:
+		GetSMExtAPI;
+		CreateInterface_MMS;
+	local:
+		*;
+};

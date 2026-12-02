@@ -1,0 +1,65 @@
+// Copyright 2026 ETF2L Contributors, Dave
+//
+// Gamedata of the demoadddata extension, Linux only: the functions of the
+// SourceTV demo recorder and of its demo file that the extension detours
+// (StartRecording, WriteCmdHeader) or calls. All are local symbols of
+// engine_srv.so with the same mangled names in the 32-bit and the 64-bit
+// engine; SourceMod finds them through the symbol table.
+//   void CHLTVDemoRecorder::StartRecording(const char *filename, bool bContinuously)
+//   CDemoFile *CHLTVDemoRecorder::GetDemoFile()
+//   int CHLTVDemoRecorder::GetRecordingTick()
+//   void CDemoFile::WriteCmdHeader(unsigned char cmd, int tick)
+//   void CDemoFile::WriteCmdInfo(democmdinfo_t &info)
+//   void CDemoFile::WriteSequenceInfo(int nSeqNrIn, int nSeqNrOutAck)
+//   void CDemoFile::WriteRawData(const char *buffer, int length)
+"Games"
+{
+	"tf"
+	{
+		"Signatures"
+		{
+			"CHLTVDemoRecorder::StartRecording"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN17CHLTVDemoRecorder14StartRecordingEPKcb"
+				"linux64"	"@_ZN17CHLTVDemoRecorder14StartRecordingEPKcb"
+			}
+			"CHLTVDemoRecorder::GetDemoFile"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN17CHLTVDemoRecorder11GetDemoFileEv"
+				"linux64"	"@_ZN17CHLTVDemoRecorder11GetDemoFileEv"
+			}
+			"CHLTVDemoRecorder::GetRecordingTick"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN17CHLTVDemoRecorder16GetRecordingTickEv"
+				"linux64"	"@_ZN17CHLTVDemoRecorder16GetRecordingTickEv"
+			}
+			"CDemoFile::WriteCmdHeader"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN9CDemoFile14WriteCmdHeaderEhi"
+				"linux64"	"@_ZN9CDemoFile14WriteCmdHeaderEhi"
+			}
+			"CDemoFile::WriteCmdInfo"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN9CDemoFile12WriteCmdInfoER13democmdinfo_t"
+				"linux64"	"@_ZN9CDemoFile12WriteCmdInfoER13democmdinfo_t"
+			}
+			"CDemoFile::WriteSequenceInfo"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN9CDemoFile17WriteSequenceInfoEii"
+				"linux64"	"@_ZN9CDemoFile17WriteSequenceInfoEii"
+			}
+			"CDemoFile::WriteRawData"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN9CDemoFile12WriteRawDataEPKci"
+				"linux64"	"@_ZN9CDemoFile12WriteRawDataEPKci"
+			}
+		}
+	}
+}

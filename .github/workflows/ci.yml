@@ -1,0 +1,314 @@
+# Copyright 2026 ETF2L Contributors, Dave
+#
+# Builds the demoadddata extension for Linux (x86 and x86_64) on every push,
+# pull request and manual run: checks out SourceMod, Metamod:Source and
+# hl2sdk-tf2, downloads libtfdemo's source tarball of a tf-demo-parser-cpp
+# release and checks it against the release's SHA256SUMS, configures the
+# build with AMBuild and builds it with clang. It checks the binaries'
+# exports and glibc version, runs the extension's unit tests for both
+# architectures and packs an archive laid out like a game folder, with the
+# license texts of the code linked in. For a pushed v* tag it also publishes
+# the archive as a GitHub release, after checking that the tag matches
+# SMEXT_CONF_VERSION in extension/src/smsdk_config.h. A separate job checks
+# the SourcePawn files in scripting/ and tests/ with pawncritic and pawntidy
+# --check (sourcepawn-tools' SourcePawn Lint action). The e2e job runs the
+# end-to-end test (t/e2e.t) against the packed extension on a tf2-mini-server
+# (32-bit) with cp_sunshine downloaded for its map change, with the test
+# plugin compiled by the spcomp of a SourceMod build; every check runs there,
+# and a release needs it.
+#
+# Pinned, so that a tag rebuilds from the same sources: the SourceMod,
+# Metamod:Source and hl2sdk commits, the tf-demo-parser-cpp release, the
+# SourceMod build of spcomp, the AMBuild commit, every action (to a commit,
+# its tag in a comment; sourcepawn-tools' action runs the release of its
+# own version), and the Perl modules the test uses (their dependencies are
+# not). Not pinned: what the runner image and apt bring (clang, the
+# multilib packages, cpanminus, Python's patch release), the server image
+# tf2-mini-server's action starts and the demo tools it installs (their
+# latest; the test does not use the tools).
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # The commits the extension builds against: SourceMod and Metamod:Source
+  # on 1.12-dev, hl2sdk on tf2.
+  SOURCEMOD_COMMIT: f1a653c8551bf9d25c604024959cae2bcc05658a
+  METAMOD_COMMIT: a78d0292e9682f2821ae6fea95760f83260f0e9b
+  HL2SDK_COMMIT: 53ea9e2aeee29c63b552adbabeaac15be2c1251a
+  # The tf-demo-parser-cpp release whose libtfdemo the extension links.
+  TFDEMO_VERSION: '1.3.0'
+  # The extension's binaries may require at most this glibc version.
+  MAX_GLIBC: '2.35'
+  # The SourceMod build whose spcomp compiles the test plugin.
+  SOURCEMOD_DROP: https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7264-linux.tar.gz
+  # The AMBuild commit that configures and runs the build.
+  AMBUILD_COMMIT: 5b0aa725beef33c9cf6a1b00659a010c3d9120d3
+
+# The jobs read the repository; the release job adds its own write access.
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (SourcePawn)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Run pawncritic and pawntidy
+        uses: davenonymous/sourcepawn-tools@6a2d12c6c35fc5d5e056a13b0eb347fa09c9fe7b # v0.2.1
+        with:
+          paths: |
+            scripting
+            tests
+          tidy: true
+
+  build:
+    name: Build (linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -yq --no-install-recommends clang gcc-multilib g++-multilib
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: demoadddata
+
+      - name: Checkout SourceMod
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/sourcemod
+          ref: ${{ env.SOURCEMOD_COMMIT }}
+          path: sourcemod
+          submodules: recursive
+
+      - name: Checkout Metamod:Source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/metamod-source
+          ref: ${{ env.METAMOD_COMMIT }}
+          path: metamod
+
+      # configure.py's --hl2sdk-root names the folder holding hl2sdk-tf2.
+      - name: Checkout hl2sdk-tf2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: ${{ env.HL2SDK_COMMIT }}
+          path: hl2sdk-tf2
+
+      - name: Download libtfdemo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tarball="tf-demo-parser-cpp-$TFDEMO_VERSION.tar.gz"
+          mkdir -p download tfdemo
+          gh release download "v$TFDEMO_VERSION" --repo davenonymous/tf-demo-parser-cpp \
+            --pattern "$tarball" --pattern SHA256SUMS --dir download
+          (cd download && grep " $tarball\$" SHA256SUMS | sha256sum -c -)
+          tar -xzf "download/$tarball" -C tfdemo --strip-components=1
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install AMBuild
+        run: pip install "git+https://github.com/alliedmodders/ambuild@$AMBUILD_COMMIT"
+
+      - name: Build
+        run: |
+          export CC=clang CXX=clang++
+          mkdir -p build
+          cd build
+          python ../demoadddata/extension/configure.py --enable-optimize --targets=x86,x86_64 \
+            --hl2sdk-root=.. --sm-path=../sourcemod --mms-path=../metamod --tfdemo-path=../tfdemo
+          ambuild
+
+      - name: Check the binaries' exports and glibc version
+        run: |
+          for binary in build/demoadddata.ext.2.tf2/linux-*/demoadddata.ext.2.tf2.so; do
+            exported=$(nm -D --defined-only "$binary" | awk '{print $3}' | grep -v '^$' | sort | tr '\n' ' ')
+            if [ "$exported" != "CreateInterface_MMS GetSMExtAPI " ]; then
+              echo "::error::$binary exports $exported"
+              exit 1
+            fi
+            needed=$(objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+            echo "$binary needs glibc $needed"
+            if [ "$(printf '%s\n%s\n' "$needed" "$MAX_GLIBC" | sort -V | tail -1)" != "$MAX_GLIBC" ]; then
+              echo "::error::$binary needs glibc $needed, more than $MAX_GLIBC"
+              exit 1
+            fi
+          done
+
+      - name: Run the unit tests
+        run: |
+          build/tests/demoadddata-tests-x86/linux-x86/demoadddata-tests-x86
+          build/tests/demoadddata-tests-x86_64/linux-x86_64/demoadddata-tests-x86_64
+
+      - name: Pack
+        run: |
+          label="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF" == refs/tags/* ]] || label="${GITHUB_SHA::7}"
+          sm=stage/addons/sourcemod
+          licenses="$sm/licenses/tf2-demo-add-data"
+          file=demoadddata.ext.2.tf2.so
+          mkdir -p "$sm/extensions/x64" "$sm/gamedata" "$sm/scripting/include" "$licenses"
+          strip --strip-debug -o "$sm/extensions/$file" "build/demoadddata.ext.2.tf2/linux-x86/$file"
+          strip --strip-debug -o "$sm/extensions/x64/$file" "build/demoadddata.ext.2.tf2/linux-x86_64/$file"
+          cp demoadddata/gamedata/demo-add-data.games.txt "$sm/gamedata/"
+          cp demoadddata/scripting/include/demo-add-data.inc demoadddata/scripting/include/demo-add-stocks.inc \
+            "$sm/scripting/include/"
+          cp demoadddata/LICENSE.txt demoadddata/licenses/GPLv2.txt demoadddata/licenses/GPLv3.txt "$licenses/"
+          # The code linked in: libtfdemo with tf-demo-parser's license,
+          # SafetyHook, and Zydis, whose license is the header comment of
+          # SafetyHook's amalgamated Zydis.h.
+          cp tfdemo/LICENSE.txt "$licenses/libtfdemo.txt"
+          cp tfdemo/licenses/tf-demo-parser.txt "$licenses/tf-demo-parser.txt"
+          cp sourcemod/public/safetyhook/LICENSE "$licenses/safetyhook.txt"
+          sed -n '/^\/\*\*\*/,/^\*\*\*.*\*\/$/{p;/^\*\*\*.*\*\/$/q}' sourcemod/public/safetyhook/zydis/Zydis.h \
+            > "$licenses/zydis.txt"
+          grep -q 'Permission is hereby granted' "$licenses/zydis.txt"
+          tar -czf "tf2-demo-add-data-$label-linux.tar.gz" -C stage addons
+          echo "Contents:"
+          find stage -type f | sort
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tf2-demo-add-data-linux
+          path: tf2-demo-add-data-*-linux.tar.gz
+          if-no-files-found: error
+
+  e2e:
+    name: End-to-end test
+    needs: build
+    # The demo tools of tf2-mini-server's action need glibc 2.38.
+    runs-on: ubuntu-24.04
+    # A run takes about two minutes after the server has started.
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -yq --no-install-recommends cpanminus
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download the archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tf2-demo-add-data-linux
+
+      - name: Unpack the archive
+        run: |
+          mkdir stage
+          tar -xzf tf2-demo-add-data-*-linux.tar.gz -C stage
+
+      - name: Compile the test plugin
+        run: |
+          curl -fsSL -o sourcemod.tar.gz "$SOURCEMOD_DROP"
+          mkdir sm && tar -xzf sourcemod.tar.gz -C sm
+          mkdir -p build
+          scripting=sm/addons/sourcemod/scripting
+          "$scripting/spcomp" -i "$scripting/include" -i scripting/include -E \
+            tests/demo-add-data-test/demo-add-data-test.sp -o build/demo-add-data-test.smx
+
+      - name: Install the Perl modules
+        run: |
+          cpanm --notest --local-lib-contained "$HOME/perl5" \
+            Games::TF2::Demo@0.01 Object::Pad@0.825 Test2::V0@1.302226 Capture::Tiny@0.50 \
+            Syntax::Keyword::Defer@0.11 Readonly@2.05
+          echo "PERL5LIB=$HOME/perl5/lib/perl5" >> "$GITHUB_ENV"
+
+      - name: Start the server
+        id: tf2
+        uses: davenonymous/tf2-mini-server@102dbfc1ee475520950641da6800db6cf2629075 # v1.0.0
+        with:
+          args: >-
+            +sv_pure 0 +mp_idledealmethod 0 +tv_transmitall 1 +tv_delay 10 +tf_bot_quota 0
+            +tf_allow_server_hibernation 0
+          extra-maps: cp_sunshine
+          plugins: build/demo-add-data-test.smx
+          files: |
+            stage/addons/sourcemod/extensions/demoadddata.ext.2.tf2.so => tf/addons/sourcemod/extensions/demoadddata.ext.2.tf2.so
+            stage/addons/sourcemod/gamedata/demo-add-data.games.txt => tf/addons/sourcemod/gamedata/demo-add-data.games.txt
+
+      - name: Run the end-to-end test
+        env:
+          DEMO_ADD_DATA_E2E_HOST: ${{ steps.tf2.outputs.host }}
+          DEMO_ADD_DATA_E2E_PORT: ${{ steps.tf2.outputs.port }}
+          DEMO_ADD_DATA_E2E_PASSWORD: ${{ steps.tf2.outputs.rcon-password }}
+          DEMO_ADD_DATA_E2E_CONTAINER: ${{ steps.tf2.outputs.container }}
+        run: prove -v t/e2e.t
+
+      - name: Save the server log
+        if: failure()
+        run: tfmini logs > server.log
+
+      - name: Upload the server log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-server-log
+          path: server.log
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint, build, e2e]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check that the tag matches the extension version
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version=$(sed -n 's/^#define SMEXT_CONF_VERSION[[:space:]]*"\(.*\)"$/\1/p' extension/src/smsdk_config.h)
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag does not match version $version in extension/src/smsdk_config.h"
+            exit 1
+          fi
+          echo "Version $version matches tag $tag"
+
+      - name: Download the archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: archives
+          name: tf2-demo-add-data-linux
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" archives/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

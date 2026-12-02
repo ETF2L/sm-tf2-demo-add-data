@@ -1,0 +1,18 @@
+# vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
+# Copyright 2026 ETF2L Contributors, Dave
+#
+# The extension itself: core/ (the recording model and the rewriter of
+# stopped demos) plus the SourceMod layer, with libtfdemo.
+import os
+
+project = builder.LibraryProject('demoadddata.ext.' + Extension.sdk['extension'])
+project.sources += Extension.core_sources()
+project.sources += [os.path.join(builder.sourcePath, 'src', 'sm', name)
+                    for name in ['extension.cpp', 'natives.cpp', 'demo_writer.cpp']]
+
+for cxx in builder.targets:
+  binary = project.Configure(cxx, project.name, 'Release - {}'.format(cxx.target.arch))
+  Extension.configure_extension(binary)
+  Extension.link_tfdemo(binary)
+
+builder.Add(project)

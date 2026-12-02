@@ -1,0 +1,153 @@
+# vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
+# Copyright 2026 ETF2L Contributors, Dave
+#
+# Builds demoadddata.ext.2.tf2.so for every target architecture, and the unit
+# tests as a program per architecture, both with tf-demo-parser-cpp's
+# libtfdemo (its sources without the C API, as a static library per
+# architecture). Compiler settings follow SourceMod's own AMBuildScript for
+# Linux extensions; the SDK settings come from SourceMod's hl2sdk-manifests.
+import os
+
+def Normalize(path):
+  return os.path.abspath(os.path.normpath(path))
+
+def RequiredPath(option, name):
+  path = getattr(builder.options, option)
+  if not path or not os.path.isdir(path):
+    raise Exception('--{} must name the {} folder'.format(option.replace('_', '-'), name))
+  return Normalize(path)
+
+class ExtensionConfig(object):
+  def __init__(self):
+    self.sm_root = RequiredPath('sm_path', 'SourceMod')
+    self.mms_root = RequiredPath('mms_path', 'Metamod:Source')
+    self.hl2sdk_root = RequiredPath('hl2sdk_root', 'HL2SDK')
+    self.tfdemo_root = RequiredPath('tfdemo_path', "tf-demo-parser-cpp's unpacked source tarball")
+    self.all_targets = []
+    for arch in builder.options.targets.split(','):
+      self.all_targets.append(builder.DetectCxx(target_arch = arch))
+    self.libsafetyhook = {}
+    self.libtfdemo = {}
+
+    self.sdk_helper = builder.Eval(os.path.join(self.sm_root, 'hl2sdk-manifests', 'SdkHelpers.ambuild'),
+                                   {'Project': 'sm-extension'})
+    self.sdk_helper.sdk_filter = lambda sdk: not sdk.get('source2', False)
+    self.sdk_helper.find_sdk_path = lambda name: os.path.join(self.hl2sdk_root, 'hl2sdk-' + name)
+    for cxx in self.all_targets:
+      self.configure_cxx(cxx)
+    self.sdk_helper.findSdks(builder, self.all_targets, ['tf2'])
+    self.sdk = self.sdk_helper.sdks['tf2']
+
+  def configure_cxx(self, cxx):
+    if builder.options.opt == '1':
+      cxx.defines += ['NDEBUG']
+      cxx.cflags += ['-O3']
+    if builder.options.debug == '1':
+      cxx.defines += ['DEBUG', '_DEBUG']
+      cxx.cflags += ['-g3']
+    cxx.defines += [
+      'stricmp=strcasecmp', '_stricmp=strcasecmp', '_snprintf=snprintf', '_vsnprintf=vsnprintf',
+      'HAVE_STDINT_H', 'GNUC', 'LINUX', '_LINUX', 'POSIX', '_FILE_OFFSET_BITS=64',
+    ]
+    cxx.cflags += [
+      '-pipe', '-fno-strict-aliasing', '-Wall', '-Werror', '-Wno-unused', '-Wno-array-bounds',
+      '-Wno-unknown-pragmas', '-Wno-dangling-else', '-fvisibility=hidden', '-msse', '-fno-omit-frame-pointer',
+      '-Wno-implicit-int-float-conversion', '-Wno-tautological-overlap-compare', '-Wno-sometimes-uninitialized',
+      '-Wno-narrowing', '-Wno-unknown-warning-option',
+    ]
+    if cxx.target.arch == 'x86_64':
+      cxx.cflags += ['-fPIC']
+    cxx.cxxflags += [
+      '-std=c++17', '-fno-threadsafe-statics', '-Wno-non-virtual-dtor', '-Wno-overloaded-virtual', '-Wno-register',
+      '-fvisibility-inlines-hidden', '-Wno-expansion-to-defined', '-Wno-inconsistent-missing-override',
+      '-Wno-null-dereference', '-Wno-delete-non-virtual-dtor', '-Wno-implicit-exception-spec-mismatch',
+      '-Wno-deprecated-register',
+    ]
+    cxx.linkflags += ['-lm', '-lgcc_eh', '-static-libstdc++']
+    cxx.includes += [os.path.join(builder.sourcePath, 'src'), os.path.join(self.tfdemo_root, 'include')]
+
+  # The part without SourceMod or the engine, which the unit tests cover.
+  def core_sources(self):
+    return [os.path.join(builder.sourcePath, 'src', 'core', name)
+            for name in ['names.cpp', 'tables.cpp', 'recording.cpp', 'events.cpp', 'rewrite_collector.cpp',
+                         'recorder.cpp', 'demo_frames.cpp', 'rewrite.cpp', 'rewrite_report.cpp', 'rewriter.cpp',
+                         'posix_demo_files.cpp']]
+
+  # Links libtfdemo of the binary's architecture.
+  def link_tfdemo(self, binary):
+    compiler = binary.compiler
+    for task in self.libtfdemo:
+      if task.target.arch == compiler.target.arch:
+        compiler.postlink += [task.binary]
+
+  def configure_extension(self, binary):
+    compiler = binary.compiler
+    compiler.cxxincludes += [
+      os.path.join(builder.sourcePath, 'src'),
+      os.path.join(self.sm_root, 'public'),
+      os.path.join(self.sm_root, 'public', 'extensions'),
+      os.path.join(self.sm_root, 'public', 'safetyhook', 'include'),
+      os.path.join(self.sm_root, 'sourcepawn', 'include'),
+      os.path.join(self.sm_root, 'public', 'amtl', 'amtl'),
+      os.path.join(self.sm_root, 'public', 'amtl'),
+      os.path.join(self.mms_root, 'core'),
+      os.path.join(self.mms_root, 'core', 'sourcehook'),
+    ]
+    for manifest in self.sdk_helper.sdk_manifests:
+      compiler.defines += ['SE_{}={}'.format(manifest['define'], manifest['code'])]
+    self.sdk_helper.configureCxx(builder, binary, self.sdk)
+    binary.sources += [
+      os.path.join(self.sm_root, 'public', 'smsdk_ext.cpp'),
+      os.path.join(self.sm_root, 'public', 'CDetour', 'detours.cpp'),
+      os.path.join(self.sm_root, 'public', 'amtl', 'compat', 'stdcxx.cpp'),
+    ]
+    for task in self.libsafetyhook:
+      if task.target.arch == compiler.target.arch:
+        compiler.postlink += [task.binary]
+    # Only the SourceMod entry points leave the library.
+    compiler.linkflags += [
+      '-Wl,--exclude-libs,ALL',
+      '-Wl,--version-script=' + os.path.join(builder.sourcePath, 'exports.map'),
+      '-Wl,--no-undefined',
+    ]
+
+Extension = ExtensionConfig()
+
+# SafetyHook, which SourceMod's CDetour is built on, as a static library per
+# architecture with the flags of SourceMod's public/safetyhook/AMBuilder.
+def BuildSafetyHook():
+  root = os.path.join(Extension.sm_root, 'public', 'safetyhook')
+  project = builder.StaticLibraryProject('safetyhook')
+  project.sources += [os.path.join(root, 'src', name) for name in [
+    'allocator.cpp', 'easy.cpp', 'inline_hook.cpp', 'mid_hook.cpp', 'utility.cpp', 'vmt_hook.cpp', 'os.linux.cpp']]
+  project.sources += [os.path.join(root, 'zydis', 'Zydis.c')]
+  for cxx in Extension.all_targets:
+    binary = project.Configure(cxx.clone(), 'safetyhook', 'SafetyHook - {}'.format(cxx.target.arch))
+    compiler = binary.compiler
+    compiler.cflags = ['-Wall', '-Wextra', '-pedantic', '-Wno-unused-const-variable', '-Wno-unused-function',
+                       '-fPIC', '-O2', '-fvisibility=hidden']
+    compiler.cxxflags = ['-Wnon-virtual-dtor', '-Wno-format', '-std=c++17']
+    compiler.defines = []
+    compiler.includes = [os.path.join(root, 'include'), os.path.join(root, 'zydis')]
+    compiler.cxxincludes = []
+  return builder.Add(project)
+
+# libtfdemo with the extension's flags, but with thread-safe statics as in its
+# own build: the rewrite runs it on a worker thread.
+def BuildTfdemo():
+  source_dir = os.path.join(Extension.tfdemo_root, 'src')
+  project = builder.StaticLibraryProject('tfdemo')
+  project.sources += [os.path.join(source_dir, name) for name in sorted(os.listdir(source_dir))
+                      if name.endswith('.cpp') and name != 'c_api.cpp']
+  for cxx in Extension.all_targets:
+    binary = project.Configure(cxx.clone(), 'tfdemo', 'libtfdemo - {}'.format(cxx.target.arch))
+    compiler = binary.compiler
+    compiler.cxxflags = [flag for flag in compiler.cxxflags if flag != '-fno-threadsafe-statics']
+    compiler.includes += [source_dir]
+  return builder.Add(project)
+
+Extension.libsafetyhook = BuildSafetyHook()
+Extension.libtfdemo = BuildTfdemo()
+
+builder.targets = builder.CloneableList(Extension.all_targets)
+builder.Build(['AMBuilder', 'tests/AMBuilder'], {'Extension': Extension})
