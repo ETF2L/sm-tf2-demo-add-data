@@ -1,116 +1,115 @@
 # tf2-demo-add-data
 
-The `demoadddata` SourceMod extension lets your plugins add their own data to the SourceTV demo the server is
-recording. Anyone who reads the demo later finds it there, next to everything the engine recorded. Players and
-spectators on the server never see it.
+A SourceMod extension for Team Fortress 2 servers that lets your plugins write their own data into the SourceTV demo
+the server is recording.
 
-A plugin can add three kinds of data:
+A SourceTV demo holds what the engine sends to spectators: entities, game events, chat, string tables. It does not hold
+what your plugins know: which shots were airshots, what the server's settings were, which player a caster wanted to
+follow. With this extension that data goes into the demo itself, at the tick it belongs to (a demo counts its ticks
+from 0 at the start of the recording). Anyone who analyzes or plays
+the demo later finds it there, and no separate log file has to travel with the demo.
 
-- **Records**: a key and a value, stored in a table of your own. The demo keeps the tick each one was written at.
-- **Game events**, such as `hltv_chase`, at a tick that has already passed.
-- **Entity poses** (position and angles) at ticks that have already passed.
+Players and spectators on the server never receive the data. It only exists in the demo file.
 
-Events and poses are useful when you decide something later than the moment it belongs to. For example, a SourceTV
-director plans the broadcast `tv_delay` seconds behind the game, but its camera moves belong at the tick the
-spectators saw.
+## What a plugin can add
 
-## Interface
+| Kind | What it is | Typical use |
+| --- | --- | --- |
+| [Records](docs/records.md) | A key and a value in a table your plugin declares, at the current tick | Stats, settings, inputs, anything your plugin measures |
+| [Game events](docs/events.md) | A game event such as `hltv_chase`, at a tick that has already passed | Camera decisions of a delayed SourceTV director |
+| [Entity poses](docs/poses.md) | The position and angles of an entity, at ticks that have already passed | A camera path planned after the fact |
 
-```sourcepawn
-methodmap DemoTable < Handle {
-	public static native DemoTable Declare(const char[] name, int maxKeys = 64, bool stateful = false);
-	property bool InDemo { public native get(); }
-	public native DemoWriteResult Write(const char[] key, DemoRecord record);
-	public native DemoWriteResult WriteString(const char[] key, const char[] value);
-	public native DemoWriteResult WriteForClient(int client, DemoRecord record);
-	public native DemoWriteResult WriteStringForClient(int client, const char[] value);
-}
-methodmap DemoRecord < Handle {     // PutU8, PutU16, PutU32, PutF32, Length, Reset
-	public native DemoRecord();
-}
-native bool DemoIsRecording();
-native int DemoGetRecordingTick();
-native DemoEventResult DemoAddEvent(Event event, int demoTick);
-native DemoPoseResult DemoSetEntityPose(int entity, int demoTick, const float origin[3], const float angles[3]);
-native DemoPoseResult DemoSetEntityOrigin(int entity, int demoTick, const float origin[3]);
-native bool DemoIsRewritePending(const char[] path);
-forward void OnDemoRecordingStarted();
-forward void OnDemoRecordingStopped();
-forward void OnDemoRewritten(const char[] path, bool success);
-```
+Records go into the demo while it is being recorded. Events and poses belong to ticks the engine has already written, so
+the extension puts them in by [rewriting the demo file](docs/rewrites.md) right after the recording stops.
 
-`scripting/include/demo-add-data.inc` documents every native and return value.
+## A first look
 
-## Writing records
-
-Declare your tables in `OnPluginStart`, then write to them whenever something happens:
+This plugin stores the damage of every hit in the demo, keyed by the attacker:
 
 ```sourcepawn
+#include <sourcemod>
 #include <demo-add-data>
 
-DemoTable g_Hits;
+DemoTable g_Damage;
 DemoRecord g_Record;
 
 public void OnPluginStart() {
-	g_Hits = DemoTable.Declare("airshots/hits");
+	/* One key per attacker; room for 1024 different players in one demo. */
+	g_Damage = DemoTable.Declare("damage/hits", 1024);
 	g_Record = new DemoRecord();
+	HookEvent("player_hurt", Event_PlayerHurt);
 }
 
-void OnAirshot(int client, float damage) {
+void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast) {
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+	if (attacker == 0) {
+		return;
+	}
 	g_Record.Reset();
-	g_Record.PutF32(damage);
-	g_Hits.WriteForClient(client, g_Record);
+	g_Record.PutU16(event.GetInt("damageamount"));
+	g_Damage.WriteForClient(attacker, g_Record);
 }
 ```
 
-Things to know:
+Every demo recorded from then on has a string table `damage/hits`. Each hit is an update of the attacker's entry, at the
+tick of the hit, with the damage as two bytes. [Reading the data back](docs/reading-demos.md) shows how to get it out of
+the demo again.
 
-- Name your tables `<plugin>/<table>`.
-- A table is only in demos whose recording starts after you declared it. A table declared during a recording shows
-  up in the next demo.
-- A value is up to 16383 bytes: text, or numbers put together with a `DemoRecord`.
-- `WriteForClient` uses the client's user id as the key.
-- Names and keys are stored in lower case and must be UTF-8.
-- A table takes `maxKeys` different keys per demo. Writing a new key beyond that returns `DemoWrite_NoRoomForKey`.
-- While nothing is recorded, writes return `DemoWrite_NotRecording` and the record is dropped.
-- A **stateful** table remembers the last value of each key, even while nothing is recorded, and writes all of them
-  at the start of every demo. Writing an empty value removes a key.
+## Requirements
 
-## Adding events and poses
+- A Team Fortress 2 dedicated server on **Linux**, 32-bit or 64-bit. Windows servers are not supported.
+- SourceMod 1.12 and Metamod:Source.
+- SourceTV enabled (`tv_enable 1`) and recording demos, by `tv_record`, `tv_autorecord` or another plugin.
+- glibc 2.35 or newer.
 
-```sourcepawn
-Event event = CreateEvent("hltv_chase", true);
-event.SetInt("target1", client);
-DemoAddEvent(event, demoTick);
-event.Cancel();
+## Installation
 
-DemoSetEntityPose(camera, demoTick, origin, angles);
-```
+1. Download `tf2-demo-add-data-<tag>-linux.tar.gz`, for example `tf2-demo-add-data-v1.0.0-linux.tar.gz`, from the
+   [releases page](https://github.com/etf2l/tf2-demo-add-data/releases).
+2. Unpack it into the server's `tf/` directory. The archive is laid out like a game folder:
 
-- `demoTick` can be any tick from 0 up to `DemoGetRecordingTick()`, which returns -1 while nothing is recorded.
-- You can add events and poses until the end of `OnDemoRecordingStopped`.
-- They go into the demo after the recording has stopped: the extension rewrites the demo file in the background.
-  `OnDemoRewritten` tells you when that is done. Whether a demo gets rewritten is only known after
-  `OnDemoRecordingStopped` has returned, because plugins can still add events there. If your plugin uploads, moves or
-  deletes demos, check `DemoIsRewritePending` from the next frame on (`RequestFrame`), and while it returns true, wait
-  for `OnDemoRewritten`.
-- If a demo cannot be rewritten, it stays as it was and SourceMod's error log says why. This includes rewrites still
-  pending when the extension unloads or the server quits. A recording running then loses its events and poses, and
-  the error log names its demo.
-- Starting a recording on a file whose rewrite is pending drops that rewrite: the new recording empties the file, the
-  events and poses are lost and `OnDemoRewritten` reports false.
-- Poses only work for entities like `prop_dynamic`, which have `m_vecOrigin`, `m_angRotation` and
-  `m_flSimulationTime`. Players don't. One pose of an entity without them leaves every pose out of that demo, also
-  those of other plugins; the events still go in. A pose only shows on ticks where SourceTV recorded the entity.
+   ```sh
+   tar -xzf tf2-demo-add-data-v1.0.0-linux.tar.gz -C /path/to/server/tf
+   ```
 
-## Limits
+   This installs the extension for both architectures, its gamedata, the two include files and the license texts:
 
-- A demo holds 32 string tables, and the engine uses about 20, so about 12 tables of your own fit. Tables declared
-  last are left out, and the error log names them.
-- A recording keeps up to 65536 events and 1048576 poses. An event can be up to 2047 bits long.
+   ```
+   addons/sourcemod/extensions/demoadddata.ext.2.tf2.so
+   addons/sourcemod/extensions/x64/demoadddata.ext.2.tf2.so
+   addons/sourcemod/gamedata/demo-add-data.games.txt
+   addons/sourcemod/scripting/include/demo-add-data.inc
+   addons/sourcemod/scripting/include/demo-add-stocks.inc
+   addons/sourcemod/licenses/tf2-demo-add-data/
+   ```
 
-## Shared helpers
+3. Restart the server.
 
-`scripting/include/demo-add-stocks.inc` has helpers for plugins built on the extension: text records with escaped
-fields, a format version under the key `.version`, keys shortened without breaking UTF-8 characters, and name lists
-read from config files.
+You do not need to load the extension yourself: SourceMod loads it as soon as a plugin compiled with `demo-add-data.inc` is
+loaded. [Getting started](docs/getting-started.md) walks through a first plugin and how to check that its data
+reached the demo.
+
+## Documentation
+
+- [Getting started](docs/getting-started.md): install, write a first plugin, check the result.
+- [Records](docs/records.md): tables, keys, text and binary values, client records, stateful tables.
+- [Game events](docs/events.md): putting events into ticks that have passed.
+- [Entity poses](docs/poses.md): moving entities in ticks that have passed.
+- [Rewrites and demo files](docs/rewrites.md): when a demo is final and safe to upload, move or delete.
+- [Shared helpers](docs/stocks.md): `demo-add-stocks.inc`, for text records, versions, long keys and name lists.
+- [Reading the data back](docs/reading-demos.md): where the data is in a demo and how to read it.
+- [Examples](docs/examples.md): complete plugins for realistic use cases.
+- [API reference](docs/api-reference.md): every native, forward, enum value and constant.
+- [Troubleshooting](docs/troubleshooting.md): every error message, what it means and what to do.
+
+The include file `demo-add-data.inc` documents every native in its comments as well.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build the extension, run its tests and make a release.
+
+## License
+
+GNU General Public License, version 3, with the same special exceptions SourceMod grants. Plugins built on the include
+files may also be licensed under the GPL version 2 or later. See [LICENSE.txt](LICENSE.txt) for the full terms and the
+licenses of the third-party code the extension contains.

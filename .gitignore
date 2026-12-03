@@ -9,3 +9,4 @@ __pycache__/
 .spcomp-lsp.json
 # Never tracked: Claude's working files, plans and reports
 .claude/
+/CLAUDE.md
