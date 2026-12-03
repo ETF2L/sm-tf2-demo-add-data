@@ -107,6 +107,7 @@ enum class WriteResult : int32_t {
 	NotRecording = 1, /* no recording takes records, or the extension did not see its start */
 	NotInDemo = 2,    /* the running recording does not have the table */
 	NoRoomForKey = 3, /* the key is new and the table has its keyLimit keys in this demo or its state */
+	StateOnly = 4,    /* a stateful table's state took it, the demo has its keyLimit keys */
 };
 
 /* DemoEventResult of the include. */
@@ -155,6 +156,9 @@ public:
 	/* The demo tick of the recording that takes events and poses, the last
 	 * tick they may be added at; -1 while none does. */
 	int CurrentTick() const { return TakesEvents() ? engine_.RecordingTick() : -1; }
+	/* The demo file of the recording that takes events and poses, as the
+	 * engine was asked to record it; nothing while none does. */
+	std::optional<std::string> CurrentDemoPath() const;
 
 	/* The engine's events: it starts a recording, which the listener is
 	 * told right away; it is about to write a frame of the recording, or has
@@ -193,6 +197,9 @@ private:
 	void End();
 	void WriteStates(int tick);
 	void ReportNoRoom(const DeclaredTable &table, const DemoName &key);
+	/* A stateful table took the record into its state, the demo has no
+	 * room for its key. */
+	WriteResult KeepForNextDemo(const DeclaredTable &table, const DemoName &key);
 	/* The collector that takes events and poses now, or nullptr. */
 	RewriteCollector *Collecting();
 
@@ -207,8 +214,10 @@ private:
 	/* The collector of the recording whose stop the plugins are told; they
 	 * may still add events and poses. */
 	std::optional<RewriteCollector> stopping_;
-	/* The tables whose missing room was logged since the last start. */
+	/* The tables whose missing room was logged since the last start: with
+	 * the record dropped, and with it kept in the state only. */
 	std::set<uint64_t> reportedNoRoom_;
+	std::set<uint64_t> reportedStateOnly_;
 };
 
 } // namespace add

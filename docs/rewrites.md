@@ -87,9 +87,8 @@ the game directory (`tf/`). `tv_record` adds `.dem` to a name that has none, so:
 
 The comparison is an exact string comparison. `./demos/match.dem` or `demos//match.dem` do not match `demos/match.dem`.
 
-The extension has no native that returns the current demo's path. A plugin either starts the recordings itself and
-remembers the name, or gets it from another source, such as the forwards of the SourceTV Manager extension. Make
-sure the name has the form shown above.
+`DemoGetRecordingPath` returns the path in this form from `OnDemoRecordingStarted` to the end of
+`OnDemoRecordingStopped`, so a plugin that does not start the recordings itself can take it from there.
 
 ## When a rewrite fails
 
@@ -109,14 +108,16 @@ Three situations end a rewrite before it is done.
 
 **A new recording on the same file.** Starting a recording on the file of a pending rewrite drops that rewrite. The
 engine empties the file for the new recording, so the old demo and its events and poses are gone. `OnDemoRewritten`
-reports false for the old demo, and the error log says `a new recording reuses the file`. Give every recording its own
+reports false for the old demo, and the error log says `a new recording reuses the file`. This also holds for a rewrite
+that has replaced the demo already but is not reported yet. Give every recording its own
 file name, for example with a time stamp, to avoid this.
 
 After such a report, the file at that path is the **new** recording. A plugin that handles demos must not upload, move
 or delete it in response.
 
 **The extension unloads, or the server shuts down.** A rewrite that is already running is finished: the demo gets its
-events and poses, but `OnDemoRewritten` is not called for it. Rewrites still waiting are not done: their demos stay as
+events and poses, but `OnDemoRewritten` is not called for it; the log says
+`The demo DEMO is rewritten, but not reported to plugins: the extension unloaded`. Rewrites still waiting are not done: their demos stay as
 they were, `OnDemoRewritten` is not called for them either, and the error log names each one. A recording still running at that moment loses its events and poses; the error log names its
 demo as well.
 

@@ -136,6 +136,7 @@ Every write returns a `DemoWriteResult`:
 | `DemoWrite_NotRecording` | SourceTV is not recording, or the extension was loaded during the running recording and stays out of it.                                             | No           |
 | `DemoWrite_NotInDemo`    | The demo being recorded does not have this table: it was declared after the recording started, or the demo had no room for it.                       | No           |
 | `DemoWrite_NoRoomForKey` | The key is new, and the table already has `maxKeys` keys in this demo (or, for a stateful table, in its state). Logged once per table and recording. | No           |
+| `DemoWrite_StateOnly`    | Stateful tables only: the state took the value, but the key is new and the demo has used up its `maxKeys` keys. Logged once per table and recording. | No           |
 
 A record that is not written is gone. The extension does not keep it for a later demo, except for the state of a
 [stateful table](#stateful-tables).
@@ -254,13 +255,15 @@ Things to know about stateful tables:
 
 - A write while nothing is recorded returns `DemoWrite_NotRecording`, but the value is kept in the state. The same
   holds for `DemoWrite_NotInDemo`.
-- `DemoWrite_NoRoomForKey` has two causes. Either the state already holds `maxKeys` keys, and the value is dropped. Or
-  the state took the value, but the running demo has used up its keys; then the value is missing from this demo and
-  the next demo starts with it.
+- `DemoWrite_NoRoomForKey` means the state already holds `maxKeys` keys; the value is dropped.
+- `DemoWrite_StateOnly` means the state took the value, but the running demo has used up its keys; the value is missing
+  from this demo and the next demo starts with it.
 - Writing an empty value removes the key from the state. The next demo does not have it. The demo being recorded gets
   the empty value as an update, so a reader sees that the key was removed.
 - The state holds at most `maxKeys` keys. Writing a new key to a full state returns `DemoWrite_NoRoomForKey`.
-- A removed key still counts against the demo's `maxKeys` until the next demo, because the demo has seen it.
+- A removed key still counts against the demo's `maxKeys` until the next demo, because the demo has seen it. With
+  `maxKeys` 2 and the state `{a, b}` at the start of a demo, removing `a` and then writing `c` returns
+  `DemoWrite_StateOnly`.
 - The state belongs to the table handle. Reloading the plugin starts with an empty state.
 
 The [settings example](examples.md#server-settings-a-stateful-table) shows a complete plugin.

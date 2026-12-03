@@ -128,8 +128,8 @@ stock char DemoAdd_EscapeOf(char c) {
 /**
  * Copies a key that a demo can hold: a key of up to DEMO_TABLE_MAX_NAME
  * bytes as it is, a longer one cut between characters and ended with "#"
- * and the hash of the whole key in hex, so that two long keys stay apart.
- * maxlength must be at least DEMO_TABLE_MAX_NAME + 1.
+ * and the hash of the whole key in hex (DemoAdd_KeyHash), so that two long
+ * keys stay apart. maxlength must be at least DEMO_TABLE_MAX_NAME + 1.
  */
 stock void DemoAdd_FitKey(const char[] key, char[] fitted, int maxlength) {
 	if (strlen(key) <= DEMO_TABLE_MAX_NAME) {
@@ -139,7 +139,22 @@ stock void DemoAdd_FitKey(const char[] key, char[] fitted, int maxlength) {
 	/* "#" and eight hex digits follow the kept part. */
 	int kept = DemoAdd_Utf8Length(key, DEMO_TABLE_MAX_NAME - 9);
 	strcopy(fitted, kept + 1, key);
-	Format(fitted, maxlength, "%s#%08x", fitted, DemoAdd_Hash(key));
+	Format(fitted, maxlength, "%s#%08x", fitted, DemoAdd_KeyHash(key));
+}
+
+/** The 32-bit FNV-1a hash of the key's bytes with ASCII folded to lower case,
+ * as the extension folds keys: keys that are one in the demo hash alike. */
+stock int DemoAdd_KeyHash(const char[] key) {
+	int hash = 0x811C9DC5;
+	for (int i = 0; key[i] != '\0'; i++) {
+		int byte = key[i] & 0xFF;
+		if (byte >= 'A' && byte <= 'Z') {
+			byte += 'a' - 'A';
+		}
+		hash ^= byte;
+		hash *= 0x01000193;
+	}
+	return hash;
 }
 
 /** The 32-bit FNV-1a hash of the text's bytes. */

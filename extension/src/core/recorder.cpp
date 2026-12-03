@@ -34,6 +34,7 @@ Declaration Recorder::Declare(const DemoName &name, int keyLimit, bool isStatefu
 void Recorder::Forget(const DeclaredTable *table)
 {
 	reportedNoRoom_.erase(table->id);
+	reportedStateOnly_.erase(table->id);
 	tables_.Remove(table);
 }
 
@@ -52,6 +53,8 @@ WriteResult Recorder::Write(DeclaredTable &table, const DemoName &key, const Rec
 	case AddResult::NotInDemo:
 		return WriteResult::NotInDemo;
 	case AddResult::NoRoomForKey:
+		if (table.state)
+			return KeepForNextDemo(table, key);
 		ReportNoRoom(table, key);
 		return WriteResult::NoRoomForKey;
 	}
@@ -130,6 +133,7 @@ void Recorder::OnFrameHeaderWritten(uint8_t command)
 		return;
 	session_->stage = Stage::Live;
 	reportedNoRoom_.clear();
+	reportedStateOnly_.clear();
 	WriteStates(engine_.RecordingTick());
 	listener_.RecordingStarted();
 }
@@ -146,6 +150,15 @@ void Recorder::Shutdown()
 	requestedPath_.reset();
 	session_.reset();
 	stopping_.reset();
+}
+
+std::optional<std::string> Recorder::CurrentDemoPath() const
+{
+	if (stopping_)
+		return stopping_->DemoPath();
+	if (TakesRecords())
+		return session_->rewrite.DemoPath();
+	return std::nullopt;
 }
 
 RewriteCollector *Recorder::Collecting()
@@ -227,6 +240,15 @@ void Recorder::ReportNoRoom(const DeclaredTable &table, const DemoName &key)
 		return;
 	listener_.LogError("The table \"" + table.name.Text() + "\" already has its " + std::to_string(table.keyLimit) +
 	               " keys, no room for \"" + key.Text() + "\" (logged once per table and recording)");
+}
+
+WriteResult Recorder::KeepForNextDemo(const DeclaredTable &table, const DemoName &key)
+{
+	if (reportedStateOnly_.insert(table.id).second)
+		listener_.LogError("The table \"" + table.name.Text() + "\" already has its " +
+		               std::to_string(table.keyLimit) + " keys in this demo, \"" + key.Text() +
+		               "\" is kept in its state for the next demo (logged once per table and recording)");
+	return WriteResult::StateOnly;
 }
 
 } // namespace add

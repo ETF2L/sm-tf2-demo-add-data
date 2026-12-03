@@ -225,6 +225,14 @@ cell_t DemoGetRecordingTick(IPluginContext *context, const cell_t *params)
 	return g_DemoAddData.Recordings().CurrentTick();
 }
 
+/* bool DemoGetRecordingPath(char[] buffer, int maxlength) */
+cell_t DemoGetRecordingPath(IPluginContext *context, const cell_t *params)
+{
+	std::optional<std::string> path = g_DemoAddData.Recordings().CurrentDemoPath();
+	context->StringToLocalUTF8(params[1], params[2], path ? path->c_str() : "", nullptr);
+	return path ? 1 : 0;
+}
+
 /* DemoEventResult DemoAddEvent(Event event, int demoTick) */
 cell_t DemoAddEvent(IPluginContext *context, const cell_t *params)
 {
@@ -329,6 +337,7 @@ const sp_nativeinfo_t g_Natives[] = {
 	{"DemoRecord.Length.get", DemoRecord_Length},
 	{"DemoIsRecording", DemoIsRecording},
 	{"DemoGetRecordingTick", DemoGetRecordingTick},
+	{"DemoGetRecordingPath", DemoGetRecordingPath},
 	{"DemoAddEvent", DemoAddEvent},
 	{"DemoIsRewritePending", DemoIsRewritePending},
 	{"DemoSetEntityPose", DemoSetEntityPose},

@@ -15,7 +15,7 @@ Contents:
   [DemoWriteResult](#demowriteresult)
 - Building values: [DemoRecord](#demorecord)
 - Recording state: [DemoIsRecording](#demoisrecording), [DemoGetRecordingTick](#demogetrecordingtick),
-  [OnDemoRecordingStarted](#ondemorecordingstarted), [OnDemoRecordingStopped](#ondemorecordingstopped)
+  [DemoGetRecordingPath](#demogetrecordingpath), [OnDemoRecordingStarted](#ondemorecordingstarted), [OnDemoRecordingStopped](#ondemorecordingstopped)
 - Events: [DemoAddEvent](#demoaddevent), [DemoEventResult](#demoeventresult)
 - Poses: [DemoSetEntityPose](#demosetentitypose), [DemoSetEntityOrigin](#demosetentityorigin),
   [DemoPoseResult](#demoposeresult)
@@ -125,10 +125,10 @@ What became of a record.
 | `DemoWrite_NotRecording` | 1      | SourceTV records no demo, or one whose start the extension did not see because it was loaded during the recording. The record is dropped.                                 |
 | `DemoWrite_NotInDemo`    | 2      | The demo being recorded does not have the table: declared after the recording started, or no room in the demo. The record is dropped.                                     |
 | `DemoWrite_NoRoomForKey` | 3      | The key is new and the table already has `maxKeys` keys in this demo, or, for a stateful table, in its state. The record is dropped. Logged once per table and recording. |
+| `DemoWrite_StateOnly`    | 4      | Only for a stateful table: the state took the record, but the key is new and the table already has `maxKeys` keys in this demo. The record is missing from this demo; the next demo starts with it. Logged once per table and recording. |
 
-For a stateful table, `DemoWrite_NotRecording` and `DemoWrite_NotInDemo` still keep the value in the table's state.
-`DemoWrite_NoRoomForKey` may also have kept it, when the state had room but the running demo did not; see
-[Stateful tables](records.md#stateful-tables).
+For a stateful table, `DemoWrite_NotRecording` and `DemoWrite_NotInDemo` still keep the value in the table's state, as
+`DemoWrite_StateOnly` does; `DemoWrite_NoRoomForKey` does not. See [Stateful tables](records.md#stateful-tables).
 
 ## Building values
 
@@ -194,6 +194,17 @@ The current demo tick of the recording that takes events and poses: the newest t
 `OnDemoRecordingStopped`. Returns -1 at all other times.
 
 Demo ticks count from 0 at the start of the recording.
+
+### DemoGetRecordingPath
+
+```sourcepawn
+native bool DemoGetRecordingPath(char[] buffer, int maxlength);
+```
+
+Copies the demo file of the recording that takes events and poses into `buffer`, in the form `DemoIsRewritePending` and
+`OnDemoRewritten` use (see [The demo's path](rewrites.md#the-demos-path)). Valid when `DemoGetRecordingTick` is: from
+`OnDemoRecordingStarted` to the end of `OnDemoRecordingStopped`. Returns false, with `buffer` emptied, at all other
+times.
 
 ### OnDemoRecordingStarted
 
@@ -333,7 +344,7 @@ Called on a game frame when the rewrite of a stopped demo is over.
 | `success` | True when the demo was rewritten. False when the demo stays as it was, or when a new recording has taken its file. |
 
 Not called for demos that were never pending, and not for rewrites that are still pending when the extension unloads
-(a rewrite running at that moment is finished, but not reported).
+(a rewrite running at that moment is finished, but not reported; the log names it).
 
 ## Constants
 

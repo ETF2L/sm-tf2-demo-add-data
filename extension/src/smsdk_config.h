@@ -6,7 +6,7 @@
 
 #define SMEXT_CONF_NAME			"Demo Add Data"
 #define SMEXT_CONF_DESCRIPTION	"Lets plugins add records, game events and entity poses to SourceTV demos"
-#define SMEXT_CONF_VERSION		"1.0.0"
+#define SMEXT_CONF_VERSION		"1.1.0"
 #define SMEXT_CONF_AUTHOR		"ETF2L Contributors, Dave"
 #define SMEXT_CONF_URL			"https://github.com/etf2l/tf2-demo-add-data"
 #define SMEXT_CONF_LOGTAG		"DEMODATA"

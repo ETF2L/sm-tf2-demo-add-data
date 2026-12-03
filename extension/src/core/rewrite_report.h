@@ -58,6 +58,11 @@ struct LogLine {
  * crash and one on its poses, when there were any. */
 std::vector<LogLine> DescribeRewrite(const RewriteReport &report);
 
+/* The lines for a report the extension cannot deliver to plugins, since it
+ * unloads: those of DescribeRewrite, after one that tells so for a
+ * rewritten demo. */
+std::vector<LogLine> DescribeUnreportedRewrite(const RewriteReport &report);
+
 } // namespace add
 
 #endif // DEMO_ADD_DATA_CORE_REWRITE_REPORT_H

@@ -21,9 +21,9 @@ struct SourceModEventInfo {
 };
 
 /* Logs the lines that tell what became of a rewrite. */
-void LogRewrite(const RewriteReport &report)
+void LogLines(const std::vector<LogLine> &lines)
 {
-	for (const LogLine &line : DescribeRewrite(report)) {
+	for (const LogLine &line : lines) {
 		if (line.severity == LogSeverity::Error)
 			smutils->LogError(myself, "%s", line.text.c_str());
 		else
@@ -118,7 +118,7 @@ void DemoAddData::SDK_OnUnload()
 	recorder_.Shutdown();
 	writer_.Remove();
 	for (const RewriteReport &report : rewriter_.Stop())
-		LogRewrite(report);
+		LogLines(DescribeUnreportedRewrite(report));
 	ReleaseForward(demoRewritten_);
 	ReleaseForward(recordingStarted_);
 	ReleaseForward(recordingStopped_);
@@ -223,7 +223,7 @@ void DemoAddData::LogError(const std::string &message)
 
 void DemoAddData::ReportRewrite(const RewriteReport &report)
 {
-	LogRewrite(report);
+	LogLines(DescribeRewrite(report));
 	demoRewritten_->PushString(report.path.c_str());
 	demoRewritten_->PushCell(report.Succeeded() ? 1 : 0);
 	demoRewritten_->Execute(nullptr);

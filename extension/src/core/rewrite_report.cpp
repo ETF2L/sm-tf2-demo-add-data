@@ -41,4 +41,15 @@ std::vector<LogLine> DescribeRewrite(const RewriteReport &report)
 	return lines;
 }
 
+std::vector<LogLine> DescribeUnreportedRewrite(const RewriteReport &report)
+{
+	std::vector<LogLine> lines = DescribeRewrite(report);
+	if (report.Succeeded())
+		lines.insert(lines.begin(),
+		             LogLine{LogSeverity::Message, "The demo " + report.path +
+		                                               " is rewritten, but not reported to plugins: the extension "
+		                                               "unloaded"});
+	return lines;
+}
+
 } // namespace add

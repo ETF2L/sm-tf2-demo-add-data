@@ -117,9 +117,8 @@ void WriteCommandCount(const char[] command, int count) {
 }
 ```
 
-The hash is the 32-bit FNV-1a hash of the key's bytes, as `DemoAdd_Hash` computes it. It is computed before the
-extension folds the key to lower case. So two long keys that differ only in case stay two keys, while two short ones
-become one. Lower-case keys yourself before fitting them if that matters (`DemoAdd_LowerCase`).
+The hash is `DemoAdd_KeyHash` of the whole key: the 32-bit FNV-1a hash of its bytes with ASCII folded to lower case, as
+the extension folds keys. So two long keys that differ only in ASCII case become one key, as two short ones do.
 
 ### Cutting text between UTF-8 characters
 
@@ -226,8 +225,16 @@ These are building blocks of the functions above. They can be used on their own.
 int DemoAdd_Hash(const char[] text)
 ```
 
-The 32-bit FNV-1a hash of the text's bytes, as `DemoAdd_FitKey` appends it. Print it with `%08x` for the same eight
-hex digits.
+The 32-bit FNV-1a hash of the text's bytes. Print it with `%08x` for eight hex digits.
+
+### DemoAdd_KeyHash
+
+```sourcepawn
+int DemoAdd_KeyHash(const char[] key)
+```
+
+The 32-bit FNV-1a hash of the key's bytes with ASCII `A` to `Z` folded to lower case, as `DemoAdd_FitKey` appends it.
+Keys that the extension folds into one key get the same hash. Print it with `%08x` for the same eight hex digits.
 
 ### DemoAdd_EscapeOf
 

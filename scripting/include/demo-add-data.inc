@@ -71,9 +71,15 @@ enum DemoWriteResult {
 	 * after the recording started, or the demo had no room for it. */
 	DemoWrite_NotInDemo,
 	/** The key is new and the table already has its maxKeys keys in this
-	 * demo (or, for a stateful table, in its state). Logged once per table
-	 * and recording. */
+	 * demo (or, for a stateful table, in its state). The record is dropped.
+	 * Logged once per table and recording. */
 	DemoWrite_NoRoomForKey,
+	/** Only for a stateful table: the state took the record, but the key
+	 * is new and the table already has its maxKeys keys in this demo (keys
+	 * removed from the state still count there). The record is missing
+	 * from this demo; the next demo starts with it. Logged once per table
+	 * and recording. */
+	DemoWrite_StateOnly,
 };
 
 /**
@@ -195,6 +201,19 @@ native bool DemoIsRecording();
 native int DemoGetRecordingTick();
 
 /**
+ * The demo file of the recording that takes events and poses, while
+ * DemoGetRecordingTick tells its tick: from the recording's start
+ * (OnDemoRecordingStarted) to the end of its OnDemoRecordingStopped. The
+ * path has the form DemoIsRewritePending and OnDemoRewritten use.
+ *
+ * @param buffer	Takes the path.
+ * @param maxlength	The buffer's size.
+ * @return		False, with the buffer emptied, while no recording takes
+ * 			events.
+ */
+native bool DemoGetRecordingPath(char[] buffer, int maxlength);
+
+/**
  * Called when SourceTV has started recording a demo and records can be
  * written into it. The tables declared before the start are in the demo,
  * the stateful ones with their records. A record written here is at demo
@@ -272,9 +291,8 @@ enum DemoPoseResult {
  * demo tick that has passed or the current one, with the frame's tick as its
  * simulation time. It goes in when the recording has stopped, into the
  * entity's update in the demo's frame of that tick; ticks without a frame
- * with entities (SourceTV writes one every tv_snapshotrate tick) and ticks at
- * which the entity is not in the demo (removed, or out of every player's view
- * with tv_transmitall 0) are left out. The frame after the entity's last pose,
+ * with entities (SourceTV writes entity frames tv_snapshotrate times a second)
+ * and ticks at which the entity does not exist are left out. The frame after the entity's last pose,
  * and after every gap, sends its own values again.
  *
  * Poses are taken while events are (see DemoAddEvent). A pose of an entity
@@ -333,18 +351,21 @@ native bool DemoIsRewritePending(const char[] path);
 
 /**
  * Called when the rewrite of a stopped demo is over, on a game frame. On
- * success the events are in it; otherwise it stays as it was, or a new
+ * success it was rewritten; otherwise it stays as it was, or a new
  * recording has taken its file (see DemoIsRewritePending), and the reason is
  * in SourceMod's error log. The poses may be missing although the events
  * are in (the reason is in the error log then), never the other way round.
+ * A demo with poses but no events whose poses cannot be put in is still
+ * rewritten, unchanged, and reported as a success.
  *
- * A rewrite still pending when the extension unloads or the server quits is
- * not done and not reported here: the demo stays as it was and the error
- * log names it. The events and poses of a recording running then are lost,
- * also logged with the demo's name.
+ * When the extension unloads or the server quits, the rewrite running then
+ * is finished, the others still pending are not done: those demos stay as
+ * they were. None of them is reported here; the log names each. The events
+ * and poses of a recording running then are lost, also logged with the
+ * demo's name.
  *
  * @param path		The demo, as DemoIsRewritePending takes it.
- * @param success	Whether the events are in the demo.
+ * @param success	Whether the demo was rewritten.
  */
 forward void OnDemoRewritten(const char[] path, bool success);
 
@@ -376,6 +397,7 @@ public void __ext_demoadddata_SetNTVOptional() {
 	MarkNativeAsOptional("DemoTable.WriteStringForClient");
 	MarkNativeAsOptional("DemoIsRecording");
 	MarkNativeAsOptional("DemoGetRecordingTick");
+	MarkNativeAsOptional("DemoGetRecordingPath");
 	MarkNativeAsOptional("DemoAddEvent");
 	MarkNativeAsOptional("DemoIsRewritePending");
 	MarkNativeAsOptional("DemoSetEntityPose");

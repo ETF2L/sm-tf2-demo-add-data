@@ -34,7 +34,8 @@ int g_SeriesLeft;
 int g_SeriesInterval;
 int g_SeriesNextTick;
 
-static const char RESULT_NAMES[][] = {"written", "not recording", "not in the demo", "no room for the key"};
+static const char RESULT_NAMES[][] = {"written", "not recording", "not in the demo", "no room for the key",
+                                      "kept in the state only"};
 static const char EVENT_RESULT_NAMES[][] = {"added", "not recording", "tick out of range", "too many", "too long"};
 static const char POSE_RESULT_NAMES[][] = {"set", "not recording", "tick out of range", "too many"};
 
@@ -75,6 +76,7 @@ public void OnPluginStart() {
 	RegServerCmd("sm_demodata_status", Command_Status, "sm_demodata_status <table>: recording and InDemo");
 	RegServerCmd("sm_demodata_tick", Command_Tick,
 	             "sm_demodata_tick: DemoGetRecordingTick and the records the series has left");
+	RegServerCmd("sm_demodata_path", Command_Path, "sm_demodata_path: DemoGetRecordingPath");
 	RegServerCmd("sm_demodata_badkey", Command_BadKey, "sm_demodata_badkey <table>: a key that is not UTF-8");
 	RegServerCmd("sm_demodata_event", Command_Event,
 	             "sm_demodata_event <demo tick> <target>: an hltv_chase on the target at the demo tick");
@@ -474,6 +476,13 @@ Action Command_Status(int args) {
 
 Action Command_Tick(int args) {
 	PrintToServer("[demodata] demo tick %d, series left %d", DemoGetRecordingTick(), g_SeriesLeft);
+	return Plugin_Handled;
+}
+
+Action Command_Path(int args) {
+	char path[PLATFORM_MAX_PATH];
+	bool isKnown = DemoGetRecordingPath(path, sizeof(path));
+	PrintToServer("[demodata] path %d \"%s\"", isKnown, path);
 	return Plugin_Handled;
 }
 

@@ -146,6 +146,12 @@ A write used a new key, and the table has used all its keys in this demo, or in 
 record is dropped and the write returns `DemoWrite_NoRoomForKey`. Declare the table with a larger `maxKeys`, or use
 fewer different keys.
 
+### The table "x" already has its n keys in this demo, "k" is kept in its state for the next demo (logged once per table and recording)
+
+A write to a stateful table used a new key. The table's state took the value, but the demo being recorded has used all
+its keys, also those of keys removed from the state since its start. The write returns `DemoWrite_StateOnly`; the value
+is missing from this demo and in the next one. Declare the table with a larger `maxKeys`.
+
 ### The recording already has 65536 events, further ones are dropped (logged once per recording)
 
 The recording reached the event limit. `DemoAddEvent` returns `DemoEvent_TooMany` from now on.
@@ -195,6 +201,11 @@ The events went in, but the poses could not be written. `OnDemoRewritten` report
 The most common reason is a pose
 for an entity whose class lacks `m_vecOrigin`, `m_angRotation` or `m_flSimulationTime`, such as a player. One such pose
 leaves out all poses of the demo. See [Which entities can be posed](poses.md#which-entities-can-be-posed).
+
+### The demo DEMO is rewritten, but not reported to plugins: the extension unloaded
+
+The extension unloaded, or the server shut down, while the demo was being rewritten. The rewrite was finished, the demo
+has its events and poses, but `OnDemoRewritten` was not called for it. Lines on its poses or its sync may follow.
 
 ### The demo DEMO is rewritten, but the rewrite may not survive a crash: ...
 

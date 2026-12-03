@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <iterator>
 #include <utility>
 
 namespace add {
@@ -48,7 +49,8 @@ std::vector<RewriteReport> Rewriter::Stop()
 	std::vector<RewriteReport> undelivered;
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
-		undelivered.swap(finished_);
+		undelivered.assign(std::make_move_iterator(finished_.begin()), std::make_move_iterator(finished_.end()));
+		finished_.clear();
 		for (const Job &job : jobs_)
 			undelivered.push_back(Failed(job.rewrite.path, kUnloadedReason));
 		jobs_.clear();
@@ -62,8 +64,11 @@ std::vector<RewriteReport> Rewriter::Stop()
 
 void Rewriter::Queue(DemoRewrite rewrite, std::string absolutePath)
 {
-	++pending_[rewrite.path];
-	waiting_.push_back(Job{std::move(rewrite), std::move(absolutePath)});
+	std::string path = rewrite.path;
+	std::string tempPath = TempPath(absolutePath);
+	std::list<RewriteReport> report{Failed(path, kUnknownError)};
+	waiting_.push_back(Job{std::move(rewrite), std::move(absolutePath), std::move(tempPath), std::move(report)});
+	++pending_[path];
 }
 
 void Rewriter::Drop(const std::string &path, const std::string &reason)
@@ -90,6 +95,11 @@ void Rewriter::Cancel(const std::string &path)
 	}
 	for (; dropped > 0; --dropped)
 		finished_.push_back(Dropped(path, kFileReusedReason));
+	/* Their demo is renamed already; the new recording empties it. */
+	for (RewriteReport &report : finished_) {
+		if (report.path == path)
+			report.outcome = RewriteReport::Dropped{kFileReusedReason};
+	}
 }
 
 void Rewriter::OnGameFrame()
@@ -104,7 +114,7 @@ void Rewriter::OnGameFrame()
 		wake_.notify_one();
 	}
 
-	std::vector<RewriteReport> reports;
+	std::list<RewriteReport> reports;
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		reports.swap(finished_);
@@ -134,12 +144,11 @@ void Rewriter::Work()
 		try {
 			Finish(job, Prepare(job));
 		} catch (...) {
-			/* Prepare turns every failure of the rewrite into its report;
+			/* Prepare turns every failure of the rewrite into its outcome;
 			 * only the small allocations of the bookkeeping can fail here,
-			 * once the demo's memory is freed. The job's report is lost,
-			 * but the worker goes on. */
-			std::lock_guard<std::mutex> lock(mutex_);
-			running_ = nullptr;
+			 * once the demo's memory is freed. The job's report still tells
+			 * what became of the demo. */
+			Report(job);
 		}
 	}
 }
@@ -148,7 +157,7 @@ Rewriter::Prepared Rewriter::Prepare(const Job &job)
 {
 	Prepared prepared = TryRewriteIntoTemp(job);
 	if (std::holds_alternative<RewriteReport::Failed>(prepared))
-		files_.Remove(TempPath(job.absolutePath));
+		files_.Remove(job.tempPath);
 	return prepared;
 }
 
@@ -159,7 +168,7 @@ Rewriter::Prepared Rewriter::TryRewriteIntoTemp(const Job &job)
 	} catch (const std::exception &failure) {
 		return RewriteReport::Failed{std::string("the rewrite failed: ") + failure.what()};
 	} catch (...) {
-		return RewriteReport::Failed{"the rewrite failed: an unknown error"};
+		return RewriteReport::Failed{kUnknownError};
 	}
 }
 
@@ -172,44 +181,47 @@ Rewriter::Prepared Rewriter::RewriteIntoTemp(const Job &job)
 	std::vector<uint8_t>().swap(demo.bytes); /* the demo is in memory once less while the result is written */
 	if (!result.Succeeded())
 		return RewriteReport::Failed{std::move(result.error)};
-	std::string error = files_.WriteSynced(TempPath(job.absolutePath), result.demo, demo.mode);
+	std::string error = files_.WriteSynced(job.tempPath, result.demo, demo.mode);
 	if (!error.empty())
 		return RewriteReport::Failed{std::move(error)};
 	return Written{std::move(result.splice)};
 }
 
-void Rewriter::Finish(const Job &job, Prepared prepared)
+void Rewriter::Finish(Job &job, Prepared prepared)
 {
-	RewriteReport report{job.rewrite.path, RewriteReport::Failed{}};
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
-		bool isDropped = isRunningDropped_;
-		running_ = nullptr;
-		if (isDropped) {
-			/* Cancel reported it; a new recording owns the file now. */
-			if (std::holds_alternative<Written>(prepared))
-				files_.Remove(TempPath(job.absolutePath));
-			return;
-		}
-		report.outcome = Rename(job, std::move(prepared));
+		if (!isRunningDropped_)
+			Rename(job, std::move(prepared));
+		else if (std::holds_alternative<Written>(prepared))
+			files_.Remove(job.tempPath); /* Cancel reported it; a new recording owns the file now. */
 	}
-	if (auto *rewritten = std::get_if<RewriteReport::Rewritten>(&report.outcome))
+	if (auto *rewritten = std::get_if<RewriteReport::Rewritten>(&job.Outcome()))
 		rewritten->syncError = files_.SyncDirectory(job.absolutePath);
-	std::lock_guard<std::mutex> lock(mutex_);
-	finished_.push_back(std::move(report));
+	Report(job);
 }
 
-RewriteReport::Outcome Rewriter::Rename(const Job &job, Prepared prepared)
+void Rewriter::Rename(Job &job, Prepared prepared)
 {
-	if (auto *failed = std::get_if<RewriteReport::Failed>(&prepared))
-		return std::move(*failed);
-	std::string temp = TempPath(job.absolutePath);
-	std::string error = files_.Replace(temp, job.absolutePath);
-	if (!error.empty()) {
-		files_.Remove(temp);
-		return RewriteReport::Failed{std::move(error)};
+	if (auto *failed = std::get_if<RewriteReport::Failed>(&prepared)) {
+		job.Outcome() = std::move(*failed);
+		return;
 	}
-	return RewriteReport::Rewritten{std::move(std::get<Written>(prepared).splice), ""};
+	std::string error = files_.Replace(job.tempPath, job.absolutePath);
+	if (!error.empty()) {
+		files_.Remove(job.tempPath);
+		job.Outcome() = RewriteReport::Failed{std::move(error)};
+		return;
+	}
+	job.Outcome() = RewriteReport::Rewritten{std::move(std::get<Written>(prepared).splice), std::string()};
+}
+
+void Rewriter::Report(Job &job) noexcept
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	running_ = nullptr;
+	if (!isRunningDropped_)
+		finished_.splice(finished_.end(), job.report);
 }
 
 } // namespace add

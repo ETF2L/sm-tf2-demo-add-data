@@ -105,9 +105,11 @@ sub checkRecords () {
 	like($refused, qr/not recording/, 'a record without a recording is not recording');
 	is([ status('e2e') ], [ 0, 0 ], 'DemoIsRecording and InDemo are false without a recording');
 	is(demoTick(),        -1,       'DemoGetRecordingTick is -1 without a recording');
+	like($rcon->run('sm_demodata_path'), qr/\[demodata\] path 0 ""/, 'DemoGetRecordingPath is false without a recording');
 
 	record('e2e-records');
 	is([ status('e2e') ], [ 1, 1 ], 'DemoIsRecording and InDemo are true while recording');
+	like($rcon->run('sm_demodata_path'), qr/\[demodata\] path 1 "demos\/e2e-records\.dem"/, 'DemoGetRecordingPath is the demo while recording');
 	my $firstTick = writtenTick($rcon->run('sm_demodata_write e2e hello "first record"'));
 	waitTicks($GAP_TICKS);
 	my $burstTick = writtenTick($rcon->run('sm_demodata_burst e2e 7'));
@@ -683,7 +685,8 @@ unloads and loads the extension.
 
 =item * records: DemoRecord.Length counts the bytes put; a record written
 while nothing is recorded is not
-recording, and DemoIsRecording, InDemo and DemoGetRecordingTick tell it; the
+recording, and DemoIsRecording, InDemo, DemoGetRecordingTick and
+DemoGetRecordingPath tell it; the
 demo has the declared tables in their order and every record in order, with
 its text or its bytes (also the builder's little-endian numbers), also an
 empty one and the one written right before the recording stopped; records of

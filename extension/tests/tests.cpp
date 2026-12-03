@@ -21,6 +21,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -884,6 +885,28 @@ TEST(StatefulTablesHoldNoMoreKeysThanDeclared)
 	CHECK(engine.errors.size() == 1);
 }
 
+TEST(AStatefulTableKeepsAKeyTheDemoHasNoRoomFor)
+{
+	FakeEngine engine;
+	Recorder recorder(engine, engine);
+	DeclaredTable *table = recorder.Declare(Name("server"), 2, true).table;
+	Write(recorder, table, "a", "1");
+	Write(recorder, table, "b", "2");
+	engine.StartRecording(recorder);
+	CHECK(Write(recorder, table, "a", "") == WriteResult::Written);
+	CHECK(Write(recorder, table, "c", "3") == WriteResult::StateOnly);
+	CHECK(Write(recorder, table, "d", "4") == WriteResult::NoRoomForKey);
+	CHECK(engine.errors.size() == 2 &&
+	      engine.errors[0] == "The table \"server\" already has its 2 keys in this demo, \"c\" is kept in its state "
+	                          "for the next demo (logged once per table and recording)");
+
+	engine.EngineFrame(recorder, demo::kStop);
+	size_t next = engine.frames.size();
+	engine.StartRecording(recorder);
+	engine.Packet(recorder, 0);
+	CHECK((engine.Read(next).records == std::vector<ReadRecord>{{20, "b", "2"}, {20, "c", "3"}}));
+}
+
 TEST(NoRoomForKeyIsLoggedOncePerTableAndRecording)
 {
 	FakeEngine engine;
@@ -1107,7 +1130,8 @@ TEST(TheCollectorRefusesNewPosesBeyondItsCapAndTellsTheFirstRefusal)
 TEST(ResultsAreNumberedAsTheIncludes)
 {
 	CHECK(static_cast<int>(WriteResult::Written) == 0 && static_cast<int>(WriteResult::NotRecording) == 1 &&
-	      static_cast<int>(WriteResult::NotInDemo) == 2 && static_cast<int>(WriteResult::NoRoomForKey) == 3);
+	      static_cast<int>(WriteResult::NotInDemo) == 2 && static_cast<int>(WriteResult::NoRoomForKey) == 3 &&
+	      static_cast<int>(WriteResult::StateOnly) == 4);
 	CHECK(static_cast<int>(AddEventResult::Added) == 0 && static_cast<int>(AddEventResult::NotRecording) == 1 &&
 	      static_cast<int>(AddEventResult::TickOutOfRange) == 2 &&
 	      static_cast<int>(AddEventResult::TooManyEvents) == 3 && static_cast<int>(AddEventResult::TooLong) == 4);
@@ -1163,6 +1187,22 @@ TEST(TheCurrentTickIsKnownWhileEventsAreTaken)
 	CHECK(recorder.CurrentTick() == 40);
 	engine.EngineFrame(recorder, demo::kStop);
 	CHECK(tickWhileStopping == 40 && recorder.CurrentTick() == -1);
+}
+
+TEST(TheDemoPathIsKnownWhileEventsAreTaken)
+{
+	FakeEngine engine;
+	Recorder recorder(engine, engine);
+	std::optional<std::string> pathWhileStopping;
+	engine.onStopped = [&]() { pathWhileStopping = recorder.CurrentDemoPath(); };
+	CHECK(!recorder.CurrentDemoPath());
+	recorder.OnStartRecording("demos/match.dem");
+	CHECK(!recorder.CurrentDemoPath());
+
+	engine.Signon(recorder);
+	CHECK(recorder.CurrentDemoPath() == std::optional<std::string>("demos/match.dem"));
+	engine.EngineFrame(recorder, demo::kStop);
+	CHECK(pathWhileStopping == std::optional<std::string>("demos/match.dem") && !recorder.CurrentDemoPath());
 }
 
 TEST(EventsAddedWhileTheStopIsToldAreRewritten)
@@ -1724,11 +1764,20 @@ public:
 		return calls_;
 	}
 
-	/* Holds every read from now on until ReleaseReads. */
-	void HoldReads()
+	/* Holds every read from now on, or those of one path, until
+	 * ReleaseReads. */
+	void HoldReads(const std::string &onlyPath = "")
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		isHoldingReads_ = true;
+		heldPath_ = onlyPath;
+	}
+
+	/* Makes SyncDirectory throw, as a failed allocation would. */
+	void ThrowOnSync()
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		isThrowingOnSync_ = true;
 	}
 
 	/* Waits until a read is held, up to kWorkerTimeout. */
@@ -1751,7 +1800,7 @@ public:
 	{
 		std::unique_lock<std::mutex> lock(mutex_);
 		Log("read " + path);
-		if (isHoldingReads_) {
+		if (isHoldingReads_ && (heldPath_.empty() || heldPath_ == path)) {
 			++heldReads_;
 			changed_.notify_all();
 			changed_.wait_for(lock, kWorkerTimeout, [this]() { return !isHoldingReads_; });
@@ -1793,6 +1842,8 @@ public:
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		Log("sync " + path);
+		if (isThrowingOnSync_)
+			throw std::bad_alloc();
 		return "";
 	}
 
@@ -1810,6 +1861,8 @@ private:
 	std::map<std::string, File> files_;
 	std::vector<std::string> calls_;
 	bool isHoldingReads_ = false;
+	std::string heldPath_;
+	bool isThrowingOnSync_ = false;
 	int heldReads_ = 0;
 };
 
@@ -1983,6 +2036,40 @@ TEST(ACancelWhileTheRewriteRunsDropsItOnce)
 	                   [](const std::string &call) { return call.rfind("replace ", 0) == 0; }));
 }
 
+TEST(ACancelDropsARewriteThatIsNotReportedYet)
+{
+	RewriterTest test;
+	DemoFile demo = DemoFile::Recording({1, 2, 3});
+	test.files.Put("/game/demos/test.dem", demo.bytes);
+	test.files.Put("/game/demos/other.dem", demo.bytes);
+	test.files.HoldReads("/game/demos/other.dem");
+	test.rewriter.Queue(RewriteOf("demos/test.dem"), "/game/demos/test.dem");
+	test.rewriter.Queue(RewriteOf("demos/other.dem"), "/game/demos/other.dem");
+	test.rewriter.OnGameFrame();
+
+	/* The worker holds the second job, so the first one waits for its
+	 * report. */
+	CHECK(test.files.WaitForHeldRead());
+	test.rewriter.Cancel("demos/test.dem");
+	test.rewriter.OnGameFrame();
+	CHECK(test.reports.size() == 1 && test.reports[0].path == "demos/test.dem" &&
+	      IsDroppedFor(test.reports[0], kFileReusedReason));
+	CHECK(!test.rewriter.IsPending("demos/test.dem"));
+}
+
+TEST(AReportOutlivesAnErrorOfTheBookkeeping)
+{
+	RewriterTest test;
+	DemoFile demo = DemoFile::Recording({1, 2, 3});
+	test.files.Put("/game/demos/test.dem", demo.bytes);
+	test.files.ThrowOnSync();
+	test.rewriter.Queue(RewriteOf("demos/test.dem"), "/game/demos/test.dem");
+
+	CHECK(test.FramesUntilReports(1));
+	CHECK(test.reports.size() == 1 && test.reports[0].Succeeded());
+	CHECK(!test.rewriter.IsPending("demos/test.dem"));
+}
+
 TEST(StopReturnsTheReportsNotDelivered)
 {
 	RewriterTest test;
@@ -2083,6 +2170,17 @@ TEST(RewriteReportsAreDescribedInTheirLogLines)
 	      isLine(posed[0], LogSeverity::Message,
 	             "The demo demos/test.dem has its poses: 1 put in, 2 on ticks without entity frames, 3 of entities "
 	             "missing at their tick, 4 hand-backs"));
+}
+
+TEST(UnreportedRewritesTellTheyWereNotReported)
+{
+	std::vector<LogLine> rewritten = DescribeUnreportedRewrite(RewriteReport{"demos/test.dem", RewriteReport::Rewritten{}});
+	CHECK(rewritten.size() == 1 && rewritten[0].severity == LogSeverity::Message &&
+	      rewritten[0].text == "The demo demos/test.dem is rewritten, but not reported to plugins: the extension unloaded");
+	RewriteReport failed{"demos/test.dem", RewriteReport::Failed{kUnloadedReason}};
+	std::vector<LogLine> lines = DescribeUnreportedRewrite(failed);
+	std::vector<LogLine> expected = DescribeRewrite(failed);
+	CHECK(lines.size() == 1 && expected.size() == 1 && lines[0].text == expected[0].text);
 }
 
 TEST(ShutdownWritesThePendingRecords)
