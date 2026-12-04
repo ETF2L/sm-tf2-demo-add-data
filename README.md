@@ -6,18 +6,18 @@ the server is recording.
 A SourceTV demo holds what the engine sends to spectators: entities, game events, chat, string tables. It does not hold
 what your plugins know: which shots were airshots, what the server's settings were, which player a caster wanted to
 follow. With this extension that data goes into the demo itself, at the tick it belongs to (a demo counts its ticks
-from 0 at the start of the recording). Anyone who analyzes or plays
-the demo later finds it there, and no separate log file has to travel with the demo.
+from 0 at the start of the recording). Anyone who analyzes or plays the demo later finds it there, and no separate log file
+has to travel with the demo.
 
 Players and spectators on the server never receive the data. It only exists in the demo file.
 
 ## What a plugin can add
 
-| Kind | What it is | Typical use |
-| --- | --- | --- |
-| [Records](docs/records.md) | A key and a value in a table your plugin declares, at the current tick | Stats, settings, inputs, anything your plugin measures |
-| [Game events](docs/events.md) | A game event such as `hltv_chase`, at a tick that has already passed | Camera decisions of a delayed SourceTV director |
-| [Entity poses](docs/poses.md) | The position and angles of an entity, at ticks that have already passed | A camera path planned after the fact |
+| Kind                          | What it is                                                              | Typical use                                            |
+|-------------------------------|-------------------------------------------------------------------------|--------------------------------------------------------|
+| [Records](docs/records.md)    | A key and a value in a table your plugin declares, at the current tick  | Stats, settings, inputs, anything your plugin measures |
+| [Game events](docs/events.md) | A game event such as `hltv_chase`, at a tick that has already passed    | Camera decisions of a delayed SourceTV director        |
+| [Entity poses](docs/poses.md) | The position and angles of an entity, at ticks that have already passed | A camera path planned after the fact                   |
 
 Records go into the demo while it is being recorded. Events and poses belong to ticks the engine has already written, so
 the extension puts them in by [rewriting the demo file](docs/rewrites.md) right after the recording stops.

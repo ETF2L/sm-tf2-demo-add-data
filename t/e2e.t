@@ -18,9 +18,10 @@ use Syntax::Keyword::Defer;
 use Test2::V0;
 use Time::HiRes qw(sleep time);
 
+use Games::TF2::Server::Rcon;
+
 use DemoAddData::Test::Demo;
 use DemoAddData::Test::DemoFiles;
-use DemoAddData::Test::Rcon;
 
 Readonly my $LOCAL_PORT     => 27915;
 Readonly my $LOCAL_PASSWORD => 'tf2dev';
@@ -58,7 +59,7 @@ Readonly my $ANGLE_TOLERANCE     => 0.5;
 Readonly my $ANGLE_LIMIT         => 11796480;
 Readonly my $PI                  => 4 * atan2(1, 1);
 
-my $rcon = DemoAddData::Test::Rcon->new(
+my $rcon = Games::TF2::Server::Rcon->new(
 	host     => $ENV{DEMO_ADD_DATA_E2E_HOST}     // '127.0.0.1',
 	port     => $ENV{DEMO_ADD_DATA_E2E_PORT}     // $LOCAL_PORT,
 	password => $ENV{DEMO_ADD_DATA_E2E_PASSWORD} // $LOCAL_PASSWORD,
@@ -71,10 +72,10 @@ my $files =
 ok(defined extensionNumber(), 'the extension is loaded') or bail_out('the extension is not loaded');
 
 {
-	my $hibernation = cvar('tf_allow_server_hibernation');
+	my $hibernation = $rcon->cvar('tf_allow_server_hibernation');
 	defer {
 		$rcon->run('tv_stoprecord');
-		$rcon->run(qq{tf_allow_server_hibernation "$hibernation"});
+		$rcon->set_cvars(tf_allow_server_hibernation => $hibernation);
 	}
 
 	# An empty server sleeps and writes no demo frames.
@@ -592,12 +593,6 @@ sub writtenTick ($reply) {
 sub extensionNumber () {
 	my ($number) = $rcon->run('sm exts list') =~ /\[(\d+)\] \Q$EXTENSION_NAME\E/;
 	return $number;
-}
-
-sub cvar ($name) {
-	my ($value) = $rcon->run($name) =~ /"\Q$name\E" = "([^"]*)"/;
-	die "cvar $name not found\n" unless defined $value;
-	return $value;
 }
 
 sub poses ($first, $last, $radius) {

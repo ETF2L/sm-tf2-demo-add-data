@@ -20,12 +20,13 @@
 # Pinned, so that a tag rebuilds from the same sources: the SourceMod,
 # Metamod:Source and hl2sdk commits, the tf-demo-parser-cpp release, the
 # SourceMod build of spcomp, the AMBuild commit, every action (to a commit,
-# its tag in a comment; sourcepawn-tools' action runs the release of its
-# own version), and the Perl modules the test uses (their dependencies are
-# not). Not pinned: what the runner image and apt bring (clang, the
-# multilib packages, cpanminus, Python's patch release), the server image
-# tf2-mini-server's action starts and the demo tools it installs (their
-# latest; the test does not use the tools).
+# its tag in a comment; sourcepawn-tools' action runs the release of its own
+# version), and the Perl modules the test uses (their dependencies are not;
+# Games::TF2::Demo is at least 0.02, which brought its RCON client, and
+# otherwise the latest). Not pinned: what the runner image and apt bring
+# (clang, the multilib packages, cpanminus, Python's patch release), the
+# server image tf2-mini-server's action starts and the demo tools it installs
+# (their latest; the test does not use the tools).
 
 name: CI
 
@@ -238,7 +239,7 @@ jobs:
       - name: Install the Perl modules
         run: |
           cpanm --notest --local-lib-contained "$HOME/perl5" \
-            Games::TF2::Demo@0.01 Object::Pad@0.825 Test2::V0@1.302226 Capture::Tiny@0.50 \
+            Games::TF2::Demo~0.02 Object::Pad@0.825 Test2::V0@1.302226 Capture::Tiny@0.50 \
             Syntax::Keyword::Defer@0.11 Readonly@2.05
           echo "PERL5LIB=$HOME/perl5/lib/perl5" >> "$GITHUB_ENV"
 
