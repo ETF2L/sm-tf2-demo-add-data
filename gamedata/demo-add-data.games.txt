@@ -1,10 +1,12 @@
 // Copyright 2026 ETF2L Contributors, Dave
 //
-// Gamedata of the demoadddata extension, Linux only: the functions of the
-// SourceTV demo recorder and of its demo file that the extension detours
-// (StartRecording, WriteCmdHeader) or calls. All are local symbols of
-// engine_srv.so with the same mangled names in the 32-bit and the 64-bit
-// engine; SourceMod finds them through the symbol table.
+// Gamedata of the demoadddata extension: the functions of the SourceTV demo
+// recorder and of its demo file that the extension detours (StartRecording,
+// WriteCmdHeader) or calls. On Linux all are local symbols of engine_srv.so
+// with the same mangled names in the 32-bit and the 64-bit engine; SourceMod
+// finds them through the symbol table. The Windows signatures of engine.dll
+// are written by mm-gamedata-recipes' gamedata-check from the recipes in
+// demo-add-data.games.recipes.toml; do not edit them by hand.
 //   void CHLTVDemoRecorder::StartRecording(const char *filename, bool bContinuously)
 //   CDemoFile *CHLTVDemoRecorder::GetDemoFile()
 //   int CHLTVDemoRecorder::GetRecordingTick()
@@ -23,42 +25,56 @@
 				"library"	"engine"
 				"linux"		"@_ZN17CHLTVDemoRecorder14StartRecordingEPKcb"
 				"linux64"	"@_ZN17CHLTVDemoRecorder14StartRecordingEPKcb"
+				"windows"	"\x55\x8B\xEC\x81\xEC\x04\x01\x00\x00\x53\x56\x8B\xF1"
+				"windows64"	"\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x81\xEC\x40\x01\x00\x00\x48\x8B\x01"
 			}
 			"CHLTVDemoRecorder::GetDemoFile"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN17CHLTVDemoRecorder11GetDemoFileEv"
 				"linux64"	"@_ZN17CHLTVDemoRecorder11GetDemoFileEv"
+				"windows"	"\x8D\x41\x04\xC3"
+				"windows64"	"\x48\x8D\x41\x08\xC3"
 			}
 			"CHLTVDemoRecorder::GetRecordingTick"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN17CHLTVDemoRecorder16GetRecordingTickEv"
 				"linux64"	"@_ZN17CHLTVDemoRecorder16GetRecordingTickEv"
+				"windows"	"\x55\x8B\xEC\x51\xDB\x05\x2A\x2A\x2A\x2A\xD9\x5D\xFC"
+				"windows64"	"\x66\x0F\x6E\x05\x2A\x2A\x2A\x2A\x0F\x5B\xC0\xF3\x0F\x5C\x81\x58\x05\x00\x00"
 			}
 			"CDemoFile::WriteCmdHeader"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN9CDemoFile14WriteCmdHeaderEhi"
 				"linux64"	"@_ZN9CDemoFile14WriteCmdHeaderEhi"
+				"windows"	"\x55\x8B\xEC\x51\xA1\x2A\x2A\x2A\x2A\x56\x8B\xF1\x57"
+				"windows64"	"\x48\x89\x5C\x24\x08\x48\x89\x6C\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xEC\x20\x48\x8B\x05"
 			}
 			"CDemoFile::WriteCmdInfo"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN9CDemoFile12WriteCmdInfoER13democmdinfo_t"
 				"linux64"	"@_ZN9CDemoFile12WriteCmdInfoER13democmdinfo_t"
+				"windows"	"\x55\x8B\xEC\x83\xEC\x4C\x8B\xC1"
+				"windows64"	"\x48\x83\xEC\x78\x0F\x10\x02\x8B\x42\x48"
 			}
 			"CDemoFile::WriteSequenceInfo"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN9CDemoFile17WriteSequenceInfoEii"
 				"linux64"	"@_ZN9CDemoFile17WriteSequenceInfoEii"
+				"windows"	"\x55\x8B\xEC\x56\xFF\x75\x08\x8B\xF1\x8B\x8E\x34\x05\x00\x00"
+				"windows64"	"\x48\x89\x5C\x24\x08\x57\x48\x83\xEC\x20\x48\x8B\xD9\x41\x8B\xF8"
 			}
 			"CDemoFile::WriteRawData"
 			{
 				"library"	"engine"
 				"linux"		"@_ZN9CDemoFile12WriteRawDataEPKci"
 				"linux64"	"@_ZN9CDemoFile12WriteRawDataEPKci"
+				"windows"	"\x55\x8B\xEC\x57\xFF\x75\x0C\x8B\xF9\x8B\x8F\x34\x05\x00\x00"
+				"windows64"	"\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x20\x48\x8B\xFA\x48\x8B\xF1\x48\x8B\x89\x38\x05\x00\x00"
 			}
 		}
 	}

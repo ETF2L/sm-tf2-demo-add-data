@@ -11,7 +11,8 @@ and how to release it. To use the extension in a plugin, see the [README](README
 | `extension/src/sm/`                                    | The SourceMod layer: natives, forwards, handle types, and the detours that connect the recorder to the engine's demo recording.                                        |
 | `extension/tests/`                                     | The unit tests of `core/`, one program per architecture.                                                                                                               |
 | `extension/AMBuildScript`, `AMBuilder`, `configure.py` | The AMBuild build.                                                                                                                                                     |
-| `gamedata/demo-add-data.games.txt`                     | The engine functions the extension detours or calls, as symbol names of `engine_srv.so`.                                                                               |
+| `gamedata/demo-add-data.games.txt`                     | The engine functions the extension detours or calls: symbol names of `engine_srv.so` for Linux, byte signatures of `engine.dll` for Windows.                           |
+| `gamedata/demo-add-data.games.recipes.toml`            | The recipes from which [mm-gamedata-recipes](https://github.com/etf2l/mm-gamedata-recipes) computes the Windows signatures.                                            |
 | `scripting/include/`                                   | The SourcePawn API (`demo-add-data.inc`) and the shared helpers (`demo-add-stocks.inc`).                                                                               |
 | `tests/demo-add-data-test/`                            | A test plugin with server commands that drive every native. The end-to-end test uses it.                                                                               |
 | `t/`                                                   | The end-to-end test, in Perl, and its helper modules.                                                                                                                  |
@@ -39,11 +40,13 @@ them unchanged. Change both together.
 
 ## Building
 
-The extension builds on Linux with clang, for x86 and x86_64, with AMBuild.
+The extension builds with AMBuild for x86 and x86_64: on Linux with clang, on Windows with MSVC. One build is for one
+system.
 
 ### Dependencies
 
-- clang, and `gcc-multilib` and `g++-multilib` for the 32-bit build
+- On Linux: clang, and `gcc-multilib` and `g++-multilib` for the 32-bit build
+- On Windows: Visual Studio 2022 with the C++ workload (MSVC); AMBuild finds it by itself
 - Python 3 with [AMBuild](https://github.com/alliedmodders/ambuild) 2.2 or later
 - [SourceMod](https://github.com/alliedmodders/sourcemod) on the `1.12-dev` branch, with its submodules
 - [Metamod:Source](https://github.com/alliedmodders/metamod-source) on the `1.12-dev` branch
@@ -57,7 +60,7 @@ release build.
 ### Configure and build
 
 From the directory that holds the checkouts side by side (`sourcemod/`, `metamod/`, `hl2sdk-tf2/`, `tfdemo/` and
-`tf2-demo-add-data/`):
+`tf2-demo-add-data/`), on Linux:
 
 ```sh
 export CC=clang CXX=clang++
@@ -77,16 +80,36 @@ ambuild
 | `--enable-optimize` | Optimized build.                                          |
 | `--enable-debug`    | Debug symbols.                                            |
 
-The build writes `demoadddata.ext.2.tf2/linux-<arch>/demoadddata.ext.2.tf2.so` and the unit tests
-`tests/demoadddata-tests-<arch>/linux-<arch>/demoadddata-tests-<arch>`.
+On Windows, run the same `configure.py` and `ambuild` without setting `CC` and `CXX`, in any shell; Git Bash takes the
+commands as they are.
 
-The binary exports only `GetSMExtAPI` and `CreateInterface_MMS` (`extension/exports.map`) and links libstdc++
-statically. CI checks the exports, and that the binary needs at most glibc 2.35.
+The build writes `demoadddata.ext.2.tf2/<system>-<arch>/demoadddata.ext.2.tf2.so` (`.dll` on Windows) and the unit
+tests `tests/demoadddata-tests-<arch>/<system>-<arch>/demoadddata-tests-<arch>` (`.exe` on Windows), where `<system>`
+is `linux` or `windows`.
+
+The binary exports only `GetSMExtAPI` and `CreateInterface_MMS` (on Linux by `extension/exports.map`, on Windows by
+SourceMod's `smsdk_ext.cpp`) and links the C++ runtime statically. CI checks the exports, that the Linux binary needs at
+most glibc 2.35, and that the Windows binary loads no DLL but `KERNEL32.dll`.
 
 ### Installing a build
 
 Copy the 32-bit binary to `addons/sourcemod/extensions/`, the 64-bit one to `addons/sourcemod/extensions/x64/`, and
 `gamedata/demo-add-data.games.txt` to `addons/sourcemod/gamedata/`.
+
+### Gamedata
+
+The Linux entries of `gamedata/demo-add-data.games.txt` are symbol names, which SourceMod looks up itself. The Windows
+signatures are computed by `gamedata-check` of [mm-gamedata-recipes](https://github.com/etf2l/mm-gamedata-recipes) from
+the recipes in `gamedata/demo-add-data.games.recipes.toml`, with the Linux binaries of the same TF2 build as the guide.
+Do not edit them by hand. To compute them anew, with the server binaries of a TF2 build in `<server-dir>` (its
+`scripts/fetch-binaries.sh` downloads them):
+
+```sh
+gamedata-check --write <server-dir> gamedata/demo-add-data.games.txt
+```
+
+After a TF2 update, the workflow `.github/workflows/tf2-update.yml`, started by the TF2 Update Trigger app, opens a pull
+request with the new values. Its recipes, and how to write one, are explained in mm-gamedata-recipes' documentation.
 
 ## Testing
 
@@ -98,6 +121,8 @@ Run the test program of each architecture after building:
 tests/demoadddata-tests-x86/linux-x86/demoadddata-tests-x86
 tests/demoadddata-tests-x86_64/linux-x86_64/demoadddata-tests-x86_64
 ```
+
+On Windows, the programs are `tests/demoadddata-tests-<arch>/windows-<arch>/demoadddata-tests-<arch>.exe`.
 
 It prints the number of checks and failures and exits non-zero when a check fails. The tests cover `core/`: names,
 tables, the encoding of records bit by bit as the game client reads it, the recorder through a real recording's frame
@@ -134,6 +159,9 @@ DEMO_ADD_DATA_E2E_CONTAINER=tf2 prove -v t/e2e.t
 
 The POD at the end of `t/e2e.t` lists every check.
 
+The test runs against Windows servers as well: start the server with `+tv_enable 1` and point
+`DEMO_ADD_DATA_E2E_DEMOS` at a path from which the test machine reads the server's `tf/demos`. CI runs it on Linux only.
+
 ### SourcePawn lint
 
 The include files and the test plugin are checked with `pawncritic` and formatted with `pawntidy` from
@@ -148,19 +176,26 @@ pawntidy --check scripting tests
 
 `.github/workflows/ci.yml` runs on every push, pull request and manual start:
 
-| Job             | What it does                                                                                                                               |
-|-----------------|--------------------------------------------------------------------------------------------------------------------------------------------|
-| Lint            | `pawncritic` and `pawntidy --check` on `scripting/` and `tests/`.                                                                          |
-| Build           | Builds both architectures against pinned commits, checks exports and the glibc version, runs the unit tests and packs the release archive. |
-| End-to-end test | Starts a 32-bit TF2 server with the packed extension and the test plugin, and runs `t/e2e.t`.                                              |
-| Release         | Only for pushed `v*` tags, after the other jobs passed: publishes the archive as a GitHub release.                                         |
+| Job             | What it does                                                                                                                                                    |
+|-----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Lint            | `pawncritic` and `pawntidy --check` on `scripting/` and `tests/`.                                                                                               |
+| Gamedata        | Checks `gamedata/demo-add-data.games.txt` against the current TF2 build with mm-gamedata-recipes' action: fails when a Windows signature no longer matches.     |
+| Build (linux)   | Builds both architectures with clang against pinned commits, checks exports and the glibc version, runs the unit tests and packs the Linux archive.             |
+| Build (windows) | Builds both architectures with MSVC against the same commits, checks exports and the DLLs the binaries load, runs the unit tests and packs the Windows archive. |
+| End-to-end test | Starts a 32-bit Linux TF2 server with the packed extension and the test plugin, and runs `t/e2e.t`.                                                             |
+| Release         | Only for pushed `v*` tags, after the other jobs passed: publishes both archives as a GitHub release.                                                            |
+
+`.github/workflows/tf2-update.yml` runs when the TF2 Update Trigger app starts it after a TF2 update, or by hand: it
+computes the gamedata of the new build and opens one pull request with the values that changed. CI does not run on
+that pull request (it is opened with the workflow's own token); it runs on the branch after the merge. The repository
+needs the setting "Allow GitHub Actions to create and approve pull requests".
 
 ## Making a release
 
 1. Set the new version in `SMEXT_CONF_VERSION` in `extension/src/smsdk_config.h`.
 2. Commit, then tag the commit `v<version>`, for example `v1.1.0`, and push the tag.
-3. CI builds, tests and publishes `tf2-demo-add-data-v<version>-linux.tar.gz`. The release job fails if the tag does
-   not match `SMEXT_CONF_VERSION`.
+3. CI builds, tests and publishes `tf2-demo-add-data-v<version>-linux.tar.gz` and
+   `tf2-demo-add-data-v<version>-windows.zip`. The release job fails if the tag does not match `SMEXT_CONF_VERSION`.
 
 ## Changing the API
 

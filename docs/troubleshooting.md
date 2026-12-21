@@ -34,8 +34,10 @@ release archive.
 ### CHLTVDemoRecorder::GetDemoFile not found (gamedata demo-add-data.games)
 
 Also with `CHLTVDemoRecorder::GetRecordingTick`, `CDemoFile::WriteCmdInfo`, `CDemoFile::WriteSequenceInfo` or
-`CDemoFile::WriteRawData`. The extension found no engine function of that name. Either the server is not a Linux TF2
-server, or a game update changed the engine. Check for a newer release of the extension.
+`CDemoFile::WriteRawData`. The extension found no engine function of that name. Either the server is not a TF2
+server, or a game update changed the engine. On Windows, where the gamedata finds functions by their bytes, updates
+break it more often than on Linux. Check for a newer release of the extension, or for a newer
+`demo-add-data.games.txt` in the repository.
 
 ### cannot detour CHLTVDemoRecorder::StartRecording (gamedata demo-add-data.games)
 
@@ -180,7 +182,7 @@ poses. `OnDemoRewritten` reports false. Common reasons:
 | `cannot write ...`, `cannot sync ...`, `cannot close ...`                                                         | The disk is full or failing.                                                                                                                   |
 | `cannot stat ...`, `cannot set the mode of ...`                                                                   | The file system refused access to the demo or the temp file.                                                                                   |
 | `the demo ... is too large to be read`                                                                            | The demo does not fit into memory on this architecture.                                                                                        |
-| `cannot replace <path>: ...`                                                                                      | The rename onto the demo failed.                                                                                                               |
+| `cannot replace <path>: ...`                                                                                      | The rename onto the demo failed. On Windows also: another program held a file open for over 5 seconds.                                         |
 | `the demo ... got shorter while it was read`                                                                      | Something changed the file during the rewrite.                                                                                                 |
 | `the rewrite failed: ...`                                                                                         | An unexpected error, such as running out of memory for a very long demo (`the rewrite failed: an unknown error` when there is no description). |
 | `cannot read ...`                                                                                                 | Reading the demo failed.                                                                                                                       |
@@ -210,7 +212,8 @@ has its events and poses, but `OnDemoRewritten` was not called for it. Lines on 
 ### The demo DEMO is rewritten, but the rewrite may not survive a crash: ...
 
 The demo was rewritten, but flushing its directory to disk failed (`cannot open the directory ...` or
-`cannot sync the directory ...`). The demo is fine unless the machine crashes soon.
+`cannot sync the directory ...`). The demo is fine unless the machine crashes soon. Only on Linux: on Windows the rename
+itself is written through to the disk.
 
 ### The demo DEMO has its poses: n put in, n on ticks without entity frames, n of entities missing at their tick, n hand-backs
 

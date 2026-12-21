@@ -129,9 +129,13 @@ extensions that call the engine directly.
 
 | File                 | When                                                                                                         |
 |----------------------|--------------------------------------------------------------------------------------------------------------|
-| `<demo>`             | Read whole, then replaced. It keeps its file permissions.                                                    |
+| `<demo>`             | Read whole, then replaced. On Linux it keeps its file permissions.                                           |
 | `<demo>.rewrite.tmp` | Created next to the demo during the rewrite, renamed onto the demo at the end. Removed if the rewrite fails. |
 
 The temp file is written and flushed to disk before the rename, so a crash leaves either the old or the new demo, never
-a mix. If flushing the directory fails after the rename, the demo is rewritten but the error log warns that the change
-may not survive a crash.
+a mix. On Linux, the directory is flushed after the rename; if that fails, the demo is rewritten but the error log warns
+that the change may not survive a crash. On Windows, the rename is written through to the disk before it returns.
+
+Windows does not let a file be replaced while another program has it open, which virus scanners do for a moment after a
+file was written. The rewrite then tries again for up to 5 seconds before it fails. A plugin that waits for
+`OnDemoRewritten` before it opens the demo never stands in its way.

@@ -57,22 +57,26 @@ the demo again.
 
 ## Requirements
 
-- A Team Fortress 2 dedicated server on **Linux**, 32-bit or 64-bit. Windows servers are not supported.
+- A Team Fortress 2 dedicated server on Linux or Windows, 32-bit or 64-bit.
 - SourceMod 1.12 and Metamod:Source.
 - SourceTV enabled (`tv_enable 1`) and recording demos, by `tv_record`, `tv_autorecord` or another plugin.
-- glibc 2.35 or newer.
+- On Linux, glibc 2.35 or newer.
 
 ## Installation
 
-1. Download `tf2-demo-add-data-<tag>-linux.tar.gz`, for example `tf2-demo-add-data-v1.0.0-linux.tar.gz`, from the
-   [releases page](https://github.com/etf2l/tf2-demo-add-data/releases).
+1. Download the archive for your server's system from the
+   [releases page](https://github.com/etf2l/tf2-demo-add-data/releases): `tf2-demo-add-data-<tag>-linux.tar.gz` or
+   `tf2-demo-add-data-<tag>-windows.zip`, for example `tf2-demo-add-data-v1.0.0-linux.tar.gz`.
 2. Unpack it into the server's `tf/` directory. The archive is laid out like a game folder:
 
    ```sh
    tar -xzf tf2-demo-add-data-v1.0.0-linux.tar.gz -C /path/to/server/tf
    ```
 
-   This installs the extension for both architectures, its gamedata, the two include files and the license texts:
+   On Windows, extract the zip into the `tf` folder with Explorer or `tar -xf`, which Windows 10 and later have.
+
+   This installs the extension for both architectures, its gamedata, the two include files and the license texts
+   (`.dll` instead of `.so` on Windows):
 
    ```
    addons/sourcemod/extensions/demoadddata.ext.2.tf2.so

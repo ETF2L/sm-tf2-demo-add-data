@@ -8,7 +8,7 @@
 #ifndef DEMO_ADD_DATA_SM_EXTENSION_H
 #define DEMO_ADD_DATA_SM_EXTENSION_H
 
-#include "core/posix_demo_files.h"
+#include "core/system_demo_files.h"
 #include "core/record_builder.h"
 #include "core/recorder.h"
 #include "core/rewriter.h"
@@ -62,7 +62,7 @@ private:
 
 	DemoWriter writer_;
 	Recorder recorder_{writer_, *this};
-	PosixDemoFiles files_;
+	SystemDemoFiles files_;
 	Rewriter rewriter_{files_};
 	IGameConfig *gameConfig_ = nullptr;
 	HandleType_t tableType_ = 0;

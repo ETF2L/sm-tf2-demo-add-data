@@ -6,9 +6,9 @@
 // them. The recorder is driven through the engine's frame sequence of a real
 // recording. The rewriter works on files in memory, whose reads can hold its
 // worker in the middle of a job; tests that wait for the worker do so with a
-// bounded timeout. The POSIX files are tried in a temp directory. Run by the
-// Docker build for every architecture; the process exits non-zero when a
-// check fails.
+// bounded timeout. The files of the system (POSIX or Windows) are tried in a
+// temp directory. Run by the builds for every architecture; the process exits
+// non-zero when a check fails.
 
 #include <algorithm>
 #include <chrono>
@@ -30,14 +30,29 @@
 #include <variant>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <filesystem>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include "core/demo_format.h"
 #include "core/demo_frames.h"
 #include "core/events.h"
 #include "core/names.h"
+#ifdef _WIN32
+#include "core/windows_demo_files.h"
+#else
 #include "core/posix_demo_files.h"
+#endif
 #include "core/record_builder.h"
 #include "core/recorder.h"
 #include "core/recording.h"
@@ -2096,6 +2111,8 @@ TEST(StopReturnsTheReportsNotDelivered)
 	CHECK(!test.files.Exists("/game/demos/waiting.dem"));
 }
 
+#ifndef _WIN32
+
 TEST(PosixFilesWriteReadReplaceAndRemove)
 {
 	char pattern[] = "/tmp/demoadddata-tests-XXXXXX";
@@ -2129,6 +2146,95 @@ TEST(PosixFilesWriteReadReplaceAndRemove)
 	::rmdir(kept.c_str());
 	CHECK(::rmdir(directory.c_str()) == 0);
 }
+
+#else
+
+/* A new, empty directory under the system's temp directory. */
+std::string MakeTempDirectory()
+{
+	std::filesystem::path base = std::filesystem::temp_directory_path();
+	for (unsigned attempt = 0;; ++attempt) {
+		std::filesystem::path directory =
+			base / ("demoadddata-tests-" + std::to_string(::GetCurrentProcessId()) + "-" + std::to_string(attempt));
+		if (std::filesystem::create_directory(directory))
+			return directory.string();
+	}
+}
+
+/* Opens the file as a scanner may: shared for reading and writing, but not
+ * for deleting, so that it cannot be replaced while it is open. */
+HANDLE HoldWithoutDeleteSharing(const std::string &path)
+{
+	return ::CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+	                     FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+TEST(WindowsFilesWriteReadReplaceAndRemove)
+{
+	std::string directory = MakeTempDirectory();
+	std::string demo = directory + "\\test.dem";
+	std::string temp = demo + ".rewrite.tmp";
+	WindowsDemoFiles files;
+
+	CHECK(files.WriteSynced(demo, {9}, 0644).empty());
+	CHECK(files.WriteSynced(temp, {1, 2, 3}, 0640).empty());
+	FileContents written = files.Read(temp);
+	CHECK(written.Succeeded() && (written.bytes == std::vector<uint8_t>{1, 2, 3}) && written.mode == 0);
+
+	CHECK(files.Replace(temp, demo).empty() && files.SyncDirectory(demo).empty());
+	FileContents replaced = files.Read(demo);
+	CHECK(replaced.Succeeded() && (replaced.bytes == std::vector<uint8_t>{1, 2, 3}));
+	CHECK(files.Read(temp).error.rfind("cannot open " + temp + ": ", 0) == 0);
+	CHECK(files.Replace(temp, demo).rfind("cannot replace " + demo + ": ", 0) == 0);
+
+	files.Remove(demo);
+	CHECK(!files.Read(demo).Succeeded());
+	std::string kept = directory + "\\kept";
+	CHECK(std::filesystem::create_directory(kept));
+	files.Remove(kept);
+	CHECK(std::filesystem::is_directory(kept));
+	std::filesystem::remove(kept);
+	CHECK(std::filesystem::remove(directory));
+}
+
+TEST(WindowsFilesRetryReplacingAFileInUse)
+{
+	std::string directory = MakeTempDirectory();
+	std::string demo = directory + "\\test.dem";
+	std::string temp = demo + ".rewrite.tmp";
+	WindowsDemoFiles files(std::chrono::milliseconds(2000));
+	CHECK(files.WriteSynced(demo, {9}, 0).empty() && files.WriteSynced(temp, {1, 2}, 0).empty());
+
+	/* Released while Replace retries: the replacement goes through. */
+	HANDLE held = HoldWithoutDeleteSharing(demo);
+	CHECK(held != INVALID_HANDLE_VALUE);
+	std::thread release([held] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		::CloseHandle(held);
+	});
+	CHECK(files.Replace(temp, demo).empty());
+	release.join();
+	CHECK(files.Read(demo).bytes == (std::vector<uint8_t>{1, 2}));
+
+	/* Held for longer than it retries: Replace gives up with the reason. */
+	WindowsDemoFiles impatient(std::chrono::milliseconds(300));
+	CHECK(impatient.WriteSynced(temp, {3}, 0).empty());
+	held = HoldWithoutDeleteSharing(demo);
+	CHECK(held != INVALID_HANDLE_VALUE);
+	auto started = std::chrono::steady_clock::now();
+	std::string error = impatient.Replace(temp, demo);
+	auto waited = std::chrono::steady_clock::now() - started;
+	::CloseHandle(held);
+	CHECK(error.rfind("cannot replace " + demo + ": ", 0) == 0 && error.size() > ("cannot replace " + demo + ": ").size());
+	CHECK(waited >= std::chrono::milliseconds(300) && waited < std::chrono::milliseconds(2000));
+	CHECK(files.Read(demo).bytes == (std::vector<uint8_t>{1, 2}));
+
+	files.Remove(temp);
+	files.Remove(demo);
+	CHECK(std::filesystem::remove(directory));
+}
+
+#endif
 
 TEST(RewriteReportsAreDescribedInTheirLogLines)
 {

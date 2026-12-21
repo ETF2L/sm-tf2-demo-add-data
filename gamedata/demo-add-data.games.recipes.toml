@@ -1,0 +1,51 @@
+# Recipes of demo-add-data.games.txt for mm-gamedata-recipes: how gamedata-check
+# computes the Windows values from the server binaries of a TF2 build, with
+# the Linux binaries of the same build as the guide. The Linux values are
+# symbol names, which SourceMod resolves by itself.
+
+# The signature of the entry's Linux symbol's counterpart.
+["CHLTVDemoRecorder::StartRecording"]
+library   = "engine"
+windows   = {}
+windows64 = {}
+
+# The signature of the entry's Linux symbol's counterpart.
+["CHLTVDemoRecorder::GetDemoFile"]
+library   = "engine"
+windows   = {}
+windows64 = {}
+
+# The signature of the entry's Linux symbol's counterpart.
+["CHLTVDemoRecorder::GetRecordingTick"]
+library   = "engine"
+windows   = {}
+windows64 = {}
+
+# The signature of the entry's Linux symbol's counterpart.
+["CDemoFile::WriteCmdHeader"]
+library   = "engine"
+windows   = {}
+windows64 = {}
+
+# The three writers of a frame have no evidence of their own on Windows: each
+# is named by its call in CHLTVDemoRecorder::WriteMessages, which calls them in
+# this order on the demo file (ecx or rcx at the recorder's demo file) right
+# after WriteCmdHeader.
+
+# The first call on the demo file after WriteCmdHeader, with the command info.
+["CDemoFile::WriteCmdInfo"]
+library   = "engine"
+windows   = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea ecx, \[\w+\+0x4\]\npush \w+\n(call) sub_\w+\n(?:.*\n){0,3}?push \w+\npush \w+\ncall sub_\w+\n(?:.*\n){0,4}?push \[\w+\]\ncall sub_' }
+windows64 = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea rcx, \[\w+\+0x8\]\n(?:.*\n){0,10}?(call) sub_\w+\n(?:.*\n){0,3}?mov r8d, \w+\ncall sub_\w+\n(?:.*\n){0,4}?mov rdx, \[\w+\]\n(?:.*\n){0,2}?call sub_' }
+
+# The second: the sequence number, twice.
+["CDemoFile::WriteSequenceInfo"]
+library   = "engine"
+windows   = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea ecx, \[\w+\+0x4\]\npush \w+\ncall sub_\w+\n(?:.*\n){0,3}?push \w+\npush \w+\n(call) sub_\w+\n(?:.*\n){0,4}?push \[\w+\]\ncall sub_' }
+windows64 = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea rcx, \[\w+\+0x8\]\n(?:.*\n){0,10}?call sub_\w+\n(?:.*\n){0,3}?mov r8d, \w+\n(call) sub_\w+\n(?:.*\n){0,4}?mov rdx, \[\w+\]\n(?:.*\n){0,2}?call sub_' }
+
+# The third: the message bytes of the bf_write and their length.
+["CDemoFile::WriteRawData"]
+library   = "engine"
+windows   = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea ecx, \[\w+\+0x4\]\npush \w+\ncall sub_\w+\n(?:.*\n){0,3}?push \w+\npush \w+\ncall sub_\w+\n(?:.*\n){0,4}?push \[\w+\]\n(call) sub_' }
+windows64 = { via = "_ZN17CHLTVDemoRecorder13WriteMessagesEhR8bf_write", via_pattern = 'call _ZN9CDemoFile14WriteCmdHeaderEhi.*\n(?:.*\n){0,12}?lea rcx, \[\w+\+0x8\]\n(?:.*\n){0,10}?call sub_\w+\n(?:.*\n){0,3}?mov r8d, \w+\ncall sub_\w+\n(?:.*\n){0,4}?mov rdx, \[\w+\]\n(?:.*\n){0,2}?(call) sub_' }

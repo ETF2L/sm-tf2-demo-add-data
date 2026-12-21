@@ -1,11 +1,13 @@
 # vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
 # Copyright 2026 ETF2L Contributors, Dave
 #
-# Builds demoadddata.ext.2.tf2.so for every target architecture, and the unit
-# tests as a program per architecture, both with tf-demo-parser-cpp's
-# libtfdemo (its sources without the C API, as a static library per
-# architecture). Compiler settings follow SourceMod's own AMBuildScript for
-# Linux extensions; the SDK settings come from SourceMod's hl2sdk-manifests.
+# Builds the demoadddata extension (demoadddata.ext.2.tf2.so on Linux with
+# clang, demoadddata.ext.2.tf2.dll on Windows with MSVC) for every target
+# architecture, and the unit tests as a program per architecture, both with
+# tf-demo-parser-cpp's libtfdemo (its sources without the C API, as a static
+# library per architecture). All targets of one build are for one platform.
+# Compiler settings follow SourceMod's own AMBuildScript for extensions; the
+# SDK settings come from SourceMod's hl2sdk-manifests.
 import os
 
 def Normalize(path):
@@ -26,6 +28,10 @@ class ExtensionConfig(object):
     self.all_targets = []
     for arch in builder.options.targets.split(','):
       self.all_targets.append(builder.DetectCxx(target_arch = arch))
+    platforms = {cxx.target.platform for cxx in self.all_targets}
+    if len(platforms) != 1 or not platforms <= {'linux', 'windows'}:
+      raise Exception('the targets must all be for Linux or all for Windows, not {}'.format(sorted(platforms)))
+    self.platform = platforms.pop()
     self.libsafetyhook = {}
     self.libtfdemo = {}
 
@@ -41,9 +47,18 @@ class ExtensionConfig(object):
   def configure_cxx(self, cxx):
     if builder.options.opt == '1':
       cxx.defines += ['NDEBUG']
-      cxx.cflags += ['-O3']
     if builder.options.debug == '1':
       cxx.defines += ['DEBUG', '_DEBUG']
+    if cxx.family == 'msvc':
+      self.configure_msvc(cxx)
+    else:
+      self.configure_gcc(cxx)
+    cxx.includes += [os.path.join(builder.sourcePath, 'src'), os.path.join(self.tfdemo_root, 'include')]
+
+  def configure_gcc(self, cxx):
+    if builder.options.opt == '1':
+      cxx.cflags += ['-O3']
+    if builder.options.debug == '1':
       cxx.cflags += ['-g3']
     cxx.defines += [
       'stricmp=strcasecmp', '_stricmp=strcasecmp', '_snprintf=snprintf', '_vsnprintf=vsnprintf',
@@ -64,14 +79,42 @@ class ExtensionConfig(object):
       '-Wno-deprecated-register',
     ]
     cxx.linkflags += ['-lm', '-lgcc_eh', '-static-libstdc++']
-    cxx.includes += [os.path.join(builder.sourcePath, 'src'), os.path.join(self.tfdemo_root, 'include')]
 
-  # The part without SourceMod or the engine, which the unit tests cover.
+  # SourceMod's settings for MSVC: the static runtime, no frame pointer
+  # omission, warnings as errors on top. RTTI stays on, as on Linux.
+  def configure_msvc(self, cxx):
+    if builder.options.opt == '1':
+      cxx.cflags += ['/Ox', '/Zo']
+      cxx.linkflags += ['/OPT:ICF', '/OPT:REF']
+    if builder.options.debug == '1':
+      cxx.cflags += ['/MTd', '/Od', '/RTC1']
+      cxx.linkflags += ['/NODEFAULTLIB:libcmt']
+    else:
+      cxx.cflags += ['/MT']
+    cxx.defines += [
+      'WIN32', '_WINDOWS', '_CRT_SECURE_NO_DEPRECATE', '_CRT_SECURE_NO_WARNINGS', '_CRT_NONSTDC_NO_DEPRECATE',
+      '_ITERATOR_DEBUG_LEVEL=0',
+    ]
+    cxx.cflags += ['/W3', '/Oy-']
+    cxx.cxxflags += ['/EHsc', '/TP', '/std:c++17']
+    cxx.linkflags += ['kernel32.lib', 'user32.lib', 'advapi32.lib']
+
+  # Warnings are errors in the extension and the tests, as with clang; not in
+  # the SDK's libraries, which the SDK helper builds from source on Windows.
+  # C4834: SourceMod's CDetour drops the results of SafetyHook's [[nodiscard]]
+  # calls.
+  def treat_warnings_as_errors(self, binary):
+    if binary.compiler.family == 'msvc':
+      binary.compiler.cflags += ['/WX', '/wd4834']
+
+  # The part without SourceMod or the engine, which the unit tests cover,
+  # with the file system of the platform the targets are for.
   def core_sources(self):
+    files = 'windows_demo_files.cpp' if self.platform == 'windows' else 'posix_demo_files.cpp'
     return [os.path.join(builder.sourcePath, 'src', 'core', name)
             for name in ['names.cpp', 'tables.cpp', 'recording.cpp', 'events.cpp', 'rewrite_collector.cpp',
                          'recorder.cpp', 'demo_frames.cpp', 'rewrite.cpp', 'rewrite_report.cpp', 'rewriter.cpp',
-                         'posix_demo_files.cpp']]
+                         files]]
 
   # Links libtfdemo of the binary's architecture.
   def link_tfdemo(self, binary):
@@ -82,6 +125,7 @@ class ExtensionConfig(object):
 
   def configure_extension(self, binary):
     compiler = binary.compiler
+    self.treat_warnings_as_errors(binary)
     compiler.cxxincludes += [
       os.path.join(builder.sourcePath, 'src'),
       os.path.join(self.sm_root, 'public'),
@@ -99,12 +143,17 @@ class ExtensionConfig(object):
     binary.sources += [
       os.path.join(self.sm_root, 'public', 'smsdk_ext.cpp'),
       os.path.join(self.sm_root, 'public', 'CDetour', 'detours.cpp'),
-      os.path.join(self.sm_root, 'public', 'amtl', 'compat', 'stdcxx.cpp'),
     ]
+    # The C++ runtime's math symbols of newer glibc, for Linux only.
+    if self.platform == 'linux':
+      binary.sources += [os.path.join(self.sm_root, 'public', 'amtl', 'compat', 'stdcxx.cpp')]
     for task in self.libsafetyhook:
       if task.target.arch == compiler.target.arch:
         compiler.postlink += [task.binary]
-    # Only the SourceMod entry points leave the library.
+    # Only the SourceMod entry points leave the library: on Windows the ones
+    # smsdk_ext.cpp marks __declspec(dllexport), on Linux by the export map.
+    if self.platform == 'windows':
+      return
     compiler.linkflags += [
       '-Wl,--exclude-libs,ALL',
       '-Wl,--version-script=' + os.path.join(builder.sourcePath, 'exports.map'),
@@ -119,14 +168,19 @@ def BuildSafetyHook():
   root = os.path.join(Extension.sm_root, 'public', 'safetyhook')
   project = builder.StaticLibraryProject('safetyhook')
   project.sources += [os.path.join(root, 'src', name) for name in [
-    'allocator.cpp', 'easy.cpp', 'inline_hook.cpp', 'mid_hook.cpp', 'utility.cpp', 'vmt_hook.cpp', 'os.linux.cpp']]
+    'allocator.cpp', 'easy.cpp', 'inline_hook.cpp', 'mid_hook.cpp', 'utility.cpp', 'vmt_hook.cpp',
+    'os.{}.cpp'.format(Extension.platform)]]
   project.sources += [os.path.join(root, 'zydis', 'Zydis.c')]
   for cxx in Extension.all_targets:
     binary = project.Configure(cxx.clone(), 'safetyhook', 'SafetyHook - {}'.format(cxx.target.arch))
     compiler = binary.compiler
-    compiler.cflags = ['-Wall', '-Wextra', '-pedantic', '-Wno-unused-const-variable', '-Wno-unused-function',
-                       '-fPIC', '-O2', '-fvisibility=hidden']
-    compiler.cxxflags = ['-Wnon-virtual-dtor', '-Wno-format', '-std=c++17']
+    if Extension.platform == 'windows':
+      compiler.cflags = ['/W4', '/O2', '/MTd' if builder.options.debug == '1' else '/MT']
+      compiler.cxxflags = ['/EHsc', '/permissive-', '/w14640', '/std:c++17']
+    else:
+      compiler.cflags = ['-Wall', '-Wextra', '-pedantic', '-Wno-unused-const-variable', '-Wno-unused-function',
+                         '-fPIC', '-O2', '-fvisibility=hidden']
+      compiler.cxxflags = ['-Wnon-virtual-dtor', '-Wno-format', '-std=c++17']
     compiler.defines = []
     compiler.includes = [os.path.join(root, 'include'), os.path.join(root, 'zydis')]
     compiler.cxxincludes = []
@@ -143,6 +197,8 @@ def BuildTfdemo():
     binary = project.Configure(cxx.clone(), 'tfdemo', 'libtfdemo - {}'.format(cxx.target.arch))
     compiler = binary.compiler
     compiler.cxxflags = [flag for flag in compiler.cxxflags if flag != '-fno-threadsafe-statics']
+    if Extension.platform == 'windows':
+      compiler.cxxflags += ['/permissive-']
     compiler.includes += [source_dir]
   return builder.Add(project)
 

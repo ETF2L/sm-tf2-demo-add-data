@@ -11,6 +11,7 @@ project.sources += [os.path.join(builder.sourcePath, 'tests', 'tests.cpp')]
 
 for cxx in builder.targets:
   binary = project.Configure(cxx, 'demoadddata-tests-' + cxx.target.arch, 'Tests - {}'.format(cxx.target.arch))
+  Extension.treat_warnings_as_errors(binary)
   Extension.link_tfdemo(binary)
 
 builder.Add(project)

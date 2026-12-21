@@ -1,0 +1,45 @@
+# Copyright 2026 ETF2L Contributors, Dave
+#
+# Started by the TF2 Update Trigger app when a TF2 update comes out, or by
+# hand: mm-gamedata-recipes' action downloads the current TF2 dedicated
+# server, computes the gamedata of gamedata/demo-add-data.games.txt from the
+# recipes next to it (the Windows signatures; the Linux values are symbol
+# names) and opens or updates one pull request with the new values. With the
+# default token, CI does not run on that pull request; it runs on master
+# after the merge.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve
+# pull requests". The action and checkout are pinned to commits, their tags
+# in a comment.
+
+name: TF2 update
+
+on:
+  workflow_dispatch:
+    inputs:
+      tf2_version:
+        description: The TF2 version that was released (empty on a manual run)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  gamedata:
+    name: Update the gamedata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # One update at a time: they all rewrite the same pull request branch.
+    concurrency:
+      group: gamedata-recipes-update
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Update the gamedata
+        uses: etf2l/mm-gamedata-recipes@33e57c186ac0c1984d0e25c04fe401089ef08c30 # v1.2.1

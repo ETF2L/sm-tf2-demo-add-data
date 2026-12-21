@@ -46,13 +46,19 @@ static_assert(demo::kCommandInfoBytes == sizeof(democmdinfo_t),
 
 namespace {
 
-/* The engine's functions, called as plain functions with the object first,
- * as the Linux ABIs of both architectures pass it. */
-using GetDemoFileFn = void *(*)(void *recorder);
-using GetRecordingTickFn = int (*)(void *recorder);
-using WriteCmdInfoFn = void (*)(void *demoFile, democmdinfo_t &info);
-using WriteSequenceInfoFn = void (*)(void *demoFile, int sequenceIn, int sequenceOut);
-using WriteRawDataFn = void (*)(void *demoFile, const char *buffer, int length);
+/* The engine's member functions, called as plain functions with the object
+ * first. The Linux ABIs of both architectures and the 64-bit Windows ABI pass
+ * it like that; 32-bit Windows passes it in ecx, as __thiscall. */
+#if defined(_WIN32) && !defined(_WIN64)
+#define ENGINE_MEMBER __thiscall
+#else
+#define ENGINE_MEMBER
+#endif
+using GetDemoFileFn = void *(ENGINE_MEMBER *)(void *recorder);
+using GetRecordingTickFn = int (ENGINE_MEMBER *)(void *recorder);
+using WriteCmdInfoFn = void (ENGINE_MEMBER *)(void *demoFile, democmdinfo_t &info);
+using WriteSequenceInfoFn = void (ENGINE_MEMBER *)(void *demoFile, int sequenceIn, int sequenceOut);
+using WriteRawDataFn = void (ENGINE_MEMBER *)(void *demoFile, const char *buffer, int length);
 
 GetDemoFileFn g_GetDemoFile = nullptr;
 GetRecordingTickFn g_GetRecordingTick = nullptr;

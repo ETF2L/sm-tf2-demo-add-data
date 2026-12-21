@@ -1,32 +1,40 @@
 # Copyright 2026 ETF2L Contributors, Dave
 #
-# Builds the demoadddata extension for Linux (x86 and x86_64) on every push,
-# pull request and manual run: checks out SourceMod, Metamod:Source and
-# hl2sdk-tf2, downloads libtfdemo's source tarball of a tf-demo-parser-cpp
-# release and checks it against the release's SHA256SUMS, configures the
-# build with AMBuild and builds it with clang. It checks the binaries'
-# exports and glibc version, runs the extension's unit tests for both
-# architectures and packs an archive laid out like a game folder, with the
-# license texts of the code linked in. For a pushed v* tag it also publishes
-# the archive as a GitHub release, after checking that the tag matches
-# SMEXT_CONF_VERSION in extension/src/smsdk_config.h. A separate job checks
-# the SourcePawn files in scripting/ and tests/ with pawncritic and pawntidy
-# --check (sourcepawn-tools' SourcePawn Lint action). The e2e job runs the
-# end-to-end test (t/e2e.t) against the packed extension on a tf2-mini-server
-# (32-bit) with cp_sunshine downloaded for its map change, with the test
-# plugin compiled by the spcomp of a SourceMod build; every check runs there,
-# and a release needs it.
+# Builds the demoadddata extension for Linux and Windows (x86 and x86_64) on
+# every push, pull request and manual run: checks out SourceMod,
+# Metamod:Source and hl2sdk-tf2, downloads libtfdemo's source tarball of a
+# tf-demo-parser-cpp release and checks it against the release's SHA256SUMS,
+# configures the build with AMBuild and builds it, with clang on Linux and
+# with MSVC on Windows (AMBuild finds Visual Studio through vswhere). It
+# checks the binaries' exports, the glibc version of the Linux ones and the
+# DLLs the Windows ones load, runs the extension's unit tests for both
+# architectures and packs an archive per system laid out like a game folder
+# (.tar.gz for Linux, .zip for Windows), with the license texts of the code
+# linked in. For a pushed v* tag it also publishes both archives as a GitHub
+# release, after checking that the tag matches SMEXT_CONF_VERSION in
+# extension/src/smsdk_config.h. A separate job checks the SourcePawn files in
+# scripting/ and tests/ with pawncritic and pawntidy --check (sourcepawn-tools'
+# SourcePawn Lint action), and one checks the gamedata against the current
+# TF2 build with mm-gamedata-recipes' action (tf2-update.yml opens a pull
+# request with new values after a TF2 update). The e2e job runs the
+# end-to-end test (t/e2e.t) against the packed Linux extension on a
+# tf2-mini-server (32-bit) with cp_sunshine downloaded for its map change,
+# with the test plugin compiled by the spcomp of a SourceMod build; every
+# check runs there, and a release needs it. The Windows build is tested end
+# to end by hand, against Windows test servers.
 #
 # Pinned, so that a tag rebuilds from the same sources: the SourceMod,
 # Metamod:Source and hl2sdk commits, the tf-demo-parser-cpp release, the
 # SourceMod build of spcomp, the AMBuild commit, every action (to a commit,
-# its tag in a comment; sourcepawn-tools' action runs the release of its own
-# version), and the Perl modules the test uses (their dependencies are not;
+# its tag in a comment; sourcepawn-tools' and mm-gamedata-recipes' actions run
+# the release of their own version), and the Perl modules the test uses (their dependencies are not;
 # Games::TF2::Demo is at least 0.02, which brought its RCON client, and
 # otherwise the latest). Not pinned: what the runner image and apt bring
 # (clang, the multilib packages, cpanminus, Python's patch release), the
 # server image tf2-mini-server's action starts and the demo tools it installs
-# (their latest; the test does not use the tools).
+# (their latest; the test does not use the tools), the Visual Studio of the
+# Windows runner image, and the TF2 build the gamedata check downloads (the
+# current one).
 
 name: CI
 
@@ -71,6 +79,20 @@ jobs:
             scripting
             tests
           tidy: true
+
+  gamedata:
+    name: Gamedata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check the gamedata against the current TF2 build
+        uses: etf2l/mm-gamedata-recipes@33e57c186ac0c1984d0e25c04fe401089ef08c30 # v1.2.1
+        with:
+          mode: check
 
   build:
     name: Build (linux)
@@ -197,6 +219,129 @@ jobs:
           path: tf2-demo-add-data-*-linux.tar.gz
           if-no-files-found: error
 
+  build-windows:
+    name: Build (windows)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: demoadddata
+
+      - name: Checkout SourceMod
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/sourcemod
+          ref: ${{ env.SOURCEMOD_COMMIT }}
+          path: sourcemod
+          submodules: recursive
+
+      - name: Checkout Metamod:Source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/metamod-source
+          ref: ${{ env.METAMOD_COMMIT }}
+          path: metamod
+
+      - name: Checkout hl2sdk-tf2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: ${{ env.HL2SDK_COMMIT }}
+          path: hl2sdk-tf2
+
+      - name: Download libtfdemo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tarball="tf-demo-parser-cpp-$TFDEMO_VERSION.tar.gz"
+          mkdir -p download tfdemo
+          gh release download "v$TFDEMO_VERSION" --repo davenonymous/tf-demo-parser-cpp \
+            --pattern "$tarball" --pattern SHA256SUMS --dir download
+          (cd download && grep " $tarball\$" SHA256SUMS | sha256sum -c -)
+          tar -xzf "download/$tarball" -C tfdemo --strip-components=1
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install AMBuild
+        run: pip install "git+https://github.com/alliedmodders/ambuild@$AMBUILD_COMMIT"
+
+      - name: Build
+        run: |
+          mkdir -p build
+          cd build
+          python ../demoadddata/extension/configure.py --enable-optimize --targets=x86,x86_64 \
+            --hl2sdk-root=.. --sm-path=../sourcemod --mms-path=../metamod --tfdemo-path=../tfdemo
+          ambuild
+
+      # The options are written with a dash: Git Bash would take /nologo for
+      # a path.
+      - name: Check the binaries' exports and the DLLs they load
+        run: |
+          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          dumpbin=$("$vswhere" -latest -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | head -1 | tr -d '\r')
+          for binary in build/demoadddata.ext.2.tf2/windows-*/demoadddata.ext.2.tf2.dll; do
+            exported=$("$dumpbin" -nologo -exports "$binary" | tr -d '\r' \
+              | awk '/ordinal +hint/ {listed = 1; next} /Summary/ {listed = 0} listed && NF >= 4 {print $4}' \
+              | sort | tr '\n' ' ')
+            if [ "$exported" != "CreateInterface_MMS GetSMExtAPI " ]; then
+              echo "::error::$binary exports $exported"
+              exit 1
+            fi
+            loaded=$("$dumpbin" -nologo -dependents "$binary" | tr -d '\r' | awk '/\.dll$/ && !/Dump of/ {print $1}' \
+              | sort | tr '\n' ' ')
+            echo "$binary loads $loaded"
+            if [ "$loaded" != "KERNEL32.dll " ]; then
+              echo "::error::$binary loads $loaded, not only KERNEL32.dll (the C++ runtime is linked in)"
+              exit 1
+            fi
+          done
+
+      - name: Run the unit tests
+        run: |
+          build/tests/demoadddata-tests-x86/windows-x86/demoadddata-tests-x86.exe
+          build/tests/demoadddata-tests-x86_64/windows-x86_64/demoadddata-tests-x86_64.exe
+
+      - name: Pack
+        run: |
+          label="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF" == refs/tags/* ]] || label="${GITHUB_SHA::7}"
+          sm=stage/addons/sourcemod
+          licenses="$sm/licenses/tf2-demo-add-data"
+          file=demoadddata.ext.2.tf2.dll
+          mkdir -p "$sm/extensions/x64" "$sm/gamedata" "$sm/scripting/include" "$licenses"
+          cp "build/demoadddata.ext.2.tf2/windows-x86/$file" "$sm/extensions/$file"
+          cp "build/demoadddata.ext.2.tf2/windows-x86_64/$file" "$sm/extensions/x64/$file"
+          cp demoadddata/gamedata/demo-add-data.games.txt "$sm/gamedata/"
+          cp demoadddata/scripting/include/demo-add-data.inc demoadddata/scripting/include/demo-add-stocks.inc \
+            "$sm/scripting/include/"
+          cp demoadddata/LICENSE.txt demoadddata/licenses/GPLv2.txt demoadddata/licenses/GPLv3.txt "$licenses/"
+          # The code linked in, as in the Linux archive.
+          cp tfdemo/LICENSE.txt "$licenses/libtfdemo.txt"
+          cp tfdemo/licenses/tf-demo-parser.txt "$licenses/tf-demo-parser.txt"
+          cp sourcemod/public/safetyhook/LICENSE "$licenses/safetyhook.txt"
+          sed -n '/^\/\*\*\*/,/^\*\*\*.*\*\/$/{p;/^\*\*\*.*\*\/$/q}' sourcemod/public/safetyhook/zydis/Zydis.h \
+            > "$licenses/zydis.txt"
+          grep -q 'Permission is hereby granted' "$licenses/zydis.txt"
+          (cd stage && 7z a -tzip "../tf2-demo-add-data-$label-windows.zip" addons > /dev/null)
+          echo "Contents:"
+          find stage -type f | sort
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tf2-demo-add-data-windows
+          path: tf2-demo-add-data-*-windows.zip
+          if-no-files-found: error
+
   e2e:
     name: End-to-end test
     needs: build
@@ -278,7 +423,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, build, e2e]
+    needs: [lint, gamedata, build, build-windows, e2e]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
@@ -298,11 +443,12 @@ jobs:
           fi
           echo "Version $version matches tag $tag"
 
-      - name: Download the archive
+      - name: Download the archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: archives
-          name: tf2-demo-add-data-linux
+          pattern: tf2-demo-add-data-*
+          merge-multiple: true
 
       - name: Publish the release
         env:

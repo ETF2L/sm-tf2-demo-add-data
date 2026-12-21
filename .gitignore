@@ -3,6 +3,9 @@ target/
 __pycache__/
 /build.sh
 /depl.pl
+/build-windows.sh
+/deploy-windows.sh
+/dist-windows/
 /vendor/
 /server/
 /tools/
